@@ -347,14 +347,16 @@ class BaseAgent:
         """Build the request body for the deployment's model family.
 
         gpt-5.x and o-series models get ``max_completion_tokens`` and no
-        temperature; ``reasoning_effort`` is sent only when configured.
-        Other models keep ``max_tokens`` and ``temperature``.
+        temperature; ``reasoning_effort`` (the effective value for ``ROLE``)
+        is sent only when configured. Other models keep ``max_tokens`` and
+        ``temperature``.
         """
         body: dict[str, Any] = {"messages": messages}
         if is_reasoning_family(self._openai_deployment):
             body["max_completion_tokens"] = max_tokens
-            if self._settings.reasoning_effort:
-                body["reasoning_effort"] = self._settings.reasoning_effort
+            effort = self._settings.effort_for(self.ROLE)
+            if effort:
+                body["reasoning_effort"] = effort
         else:
             body["temperature"] = temperature
             body["max_tokens"] = max_tokens
@@ -369,13 +371,14 @@ class BaseAgent:
             return
         details = usage.get("completion_tokens_details") or {}
         reasoning_tokens = details.get("reasoning_tokens") or 0
-        effort = self._settings.reasoning_effort
+        effort = self._settings.effort_for(self.ROLE)
         if reasoning_tokens > 0 and effort in (None, "", "none"):
             _reasoning_warning_logged = True
             logger.warning(
-                "Response reported %d reasoning tokens while RC_REASONING_EFFORT is %s; "
-                "reasoning tokens are billed as output",
+                "Response reported %d reasoning tokens while reasoning effort for role %s "
+                "is %s; reasoning tokens are billed as output",
                 reasoning_tokens,
+                self.ROLE or "unset",
                 effort or "unset",
                 extra={"deployment": self._openai_deployment},
             )

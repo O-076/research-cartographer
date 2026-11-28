@@ -155,6 +155,16 @@ def test_max_completion_tokens_scale_with_batch(monkeypatch):
     agent = _comparator([lambda body: _reply([])])
     asyncio.run(_collect(agent))
     limits = sorted(r["body"]["max_completion_tokens"] for r in agent.requests)
+    assert limits == [40 * 1 + 4000, 40 * 2 + 4000, 40 * 2 + 4000]
+
+
+def test_max_completion_tokens_base_is_50_with_effort_none(monkeypatch):
+    monkeypatch.setenv("RC_COMPARATOR_PAIRS_PER_CALL", "2")
+    monkeypatch.setenv("RC_REASONING_EFFORT_COMPARATOR", "none")
+    get_settings.cache_clear()
+    agent = _comparator([lambda body: _reply([])])
+    asyncio.run(_collect(agent))
+    limits = sorted(r["body"]["max_completion_tokens"] for r in agent.requests)
     assert limits == [40 * 1 + 50, 40 * 2 + 50, 40 * 2 + 50]
 
 
@@ -266,12 +276,28 @@ _MASTER_BODY_HASHES = sorted([
 ])
 
 
-def test_request_bodies_unchanged():
+_MODEL_NAME_RULE = (
+    " Different model names alone do not make the setting different when both "
+    "claims are about the same component or training choice, such as an "
+    "objective, a layer or a data setting, evaluated on comparable tasks."
+)
+
+
+def test_request_bodies_unchanged(monkeypatch):
+    # Effort unset reproduces the bodies captured above. The contradiction
+    # check body differs only by the model-name rule added to its prompt.
+    monkeypatch.setenv("RC_REASONING_EFFORT_COMPARATOR", "")
+    get_settings.cache_clear()
     agent = _comparator([_fake_llm])
     asyncio.run(_collect(agent))
+    bodies = [r["body"] for r in agent.requests]
+    for body in bodies:
+        system = body["messages"][0]
+        if system["content"] != _SYSTEM_PROMPT:
+            assert _MODEL_NAME_RULE in system["content"]
+            system["content"] = system["content"].replace(_MODEL_NAME_RULE, "")
     hashes = sorted(
-        hashlib.sha256(json.dumps(r["body"], sort_keys=True).encode()).hexdigest()
-        for r in agent.requests
+        hashlib.sha256(json.dumps(b, sort_keys=True).encode()).hexdigest() for b in bodies
     )
     assert hashes == _MASTER_BODY_HASHES
 

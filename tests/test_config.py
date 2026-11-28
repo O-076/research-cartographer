@@ -25,6 +25,9 @@ def test_defaults_match_previous_constants():
     assert s.neo4j_database is None
     assert s.neo4j_use_certifi is False
     assert s.reasoning_effort is None
+    assert s.reasoning_effort_comparator == "low"
+    assert s.comparator_tokens_base is None
+    assert s.contradiction_check_max_tokens is None
 
 
 def test_neo4j_use_certifi_override(monkeypatch):

@@ -75,7 +75,10 @@ _CONTRADICTION_CHECK_PROMPT = (
     "research papers. First state the subject, setting and measure of each claim. "
     "Then decide whether both claims can be true at the same time. They conflict "
     "only if they make incompatible statements about the same subject under a "
-    'comparable setting. Output one JSON object: {"scope_a": "...", "scope_b": "...", '
+    "comparable setting. Different model names alone do not make the setting "
+    "different when both claims are about the same component or training choice, "
+    "such as an objective, a layer or a data setting, evaluated on comparable tasks. "
+    'Output one JSON object: {"scope_a": "...", "scope_b": "...", '
     '"same_scope": true or false, "conflict": true or false, "reason": "at most 20 words"}.'
 )
 
@@ -485,7 +488,7 @@ class ComparatorAgent(BaseAgent):
             raw = await self.chat_completion(
                 user_prompt=build_check_message(claim_a, claim_b, titles),
                 system_prompt=_CONTRADICTION_CHECK_PROMPT,
-                max_tokens=get_settings().contradiction_check_max_tokens,
+                max_tokens=get_settings().contradiction_check_max_tokens_effective(),
                 agent="comparator",
                 purpose="verify_contradiction",
                 paper_id=claim_a.paper_id,
@@ -521,7 +524,7 @@ class ComparatorAgent(BaseAgent):
             raw_response = await self.chat_completion(
                 user_prompt=build_user_message(batch, titles),
                 max_tokens=settings.comparator_tokens_per_pair * len(batch)
-                + settings.comparator_tokens_base,
+                + settings.comparator_tokens_base_effective(),
                 agent="comparator",
                 purpose="compare_pairs",
                 paper_id=batch[0][0].paper_id,

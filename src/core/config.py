@@ -35,6 +35,9 @@ _LEGACY_ENV: dict[str, str] = {
     "neo4j_database": "NEO4J_DATABASE",
 }
 
+# Per-role reasoning effort fields, one per role.
+_ROLE_EFFORT_FIELDS: frozenset[str] = frozenset(f"reasoning_effort_{role}" for role in ROLES)
+
 # Fields left out of the run manifest.
 _MANIFEST_EXCLUDE: frozenset[str] = frozenset({"azure_openai_endpoint"})
 
@@ -55,9 +58,11 @@ class Settings(BaseModel):
     comparator_top_k: int = 5
     # Comparator max_completion_tokens: tokens_per_pair * batch size + base.
     comparator_tokens_per_pair: int = 40
-    comparator_tokens_base: int = 50
-    # max_completion_tokens of the single-pair contradiction check.
-    contradiction_check_max_tokens: int = 400
+    # Unset means an effort-dependent default; see comparator_tokens_base_effective().
+    comparator_tokens_base: int | None = None
+    # max_completion_tokens of the single-pair contradiction check. Unset means
+    # an effort-dependent default; see contradiction_check_max_tokens_effective().
+    contradiction_check_max_tokens: int | None = None
 
     # Claim verifier (src/agents/claim_verifier.py)
     verifier_similarity_threshold: float = 0.40
@@ -86,6 +91,13 @@ class Settings(BaseModel):
     chat_api_version: str = "2024-12-01-preview"
     embeddings_api_version: str = "2024-06-01"
     reasoning_effort: str | None = None
+    # Per-role reasoning effort; a set value overrides reasoning_effort, and
+    # None or "" means use reasoning_effort. See effort_for().
+    reasoning_effort_extractor: str | None = None
+    reasoning_effort_comparator: str | None = "low"
+    reasoning_effort_verifier: str | None = None
+    reasoning_effort_gap: str | None = None
+    reasoning_effort_report: str | None = None
 
     # Per-role chat deployments; each falls back to azure_openai_deployment.
     model_extractor: str | None = None
@@ -131,7 +143,37 @@ class Settings(BaseModel):
                 if key and env.get(key, "") != "":
                     values[name] = env[key]
                     break
+            # An empty per-role effort means "use the global value", which
+            # differs from the field default for the comparator.
+            if name in _ROLE_EFFORT_FIELDS and env.get(ENV_PREFIX + name.upper()) == "":
+                values[name] = ""
         return cls.model_validate(values)
+
+    def effort_for(self, role: str) -> str | None:
+        """Return the effective reasoning effort for an agent role.
+
+        The role value wins when set; otherwise the global reasoning_effort.
+        An empty role (an agent without ROLE) gets the global value.
+        """
+        if role and role not in ROLES:
+            raise ValueError(f"Unknown agent role: {role}")
+        role_value = getattr(self, f"reasoning_effort_{role}") if role else None
+        return role_value or self.reasoning_effort or None
+
+    def _comparator_reasons(self) -> bool:
+        return self.effort_for("comparator") not in (None, "none")
+
+    def comparator_tokens_base_effective(self) -> int:
+        """Return comparator_tokens_base, or 4000 with comparator effort set (not none), else 50."""
+        if self.comparator_tokens_base is not None:
+            return self.comparator_tokens_base
+        return 4000 if self._comparator_reasons() else 50
+
+    def contradiction_check_max_tokens_effective(self) -> int:
+        """Return contradiction_check_max_tokens, or 3000 with comparator effort set (not none), else 400."""
+        if self.contradiction_check_max_tokens is not None:
+            return self.contradiction_check_max_tokens
+        return 3000 if self._comparator_reasons() else 400
 
     def deployment_for(self, role: str) -> str:
         """Return the chat deployment for an agent role."""
@@ -152,6 +194,11 @@ class Settings(BaseModel):
         data["resolved_deployments"] = {
             role: getattr(self, f"model_{role}") or self.azure_openai_deployment
             for role in ROLES
+        }
+        data["resolved_reasoning_effort"] = {role: self.effort_for(role) for role in ROLES}
+        data["resolved_comparator_tokens"] = {
+            "comparator_tokens_base": self.comparator_tokens_base_effective(),
+            "contradiction_check_max_tokens": self.contradiction_check_max_tokens_effective(),
         }
         return data
 
