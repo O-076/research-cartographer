@@ -1,11 +1,12 @@
-"""Console log formatter extras and the usage report per paper and purpose."""
+"""Console log formatter extras, shared log setup and the usage report per paper and purpose."""
 
 import json
 import logging
 import sys
 
 from scripts import usage_report
-from src.api.main import ExtraFieldsFormatter
+from src.core import log_format
+from src.core.log_format import ExtraFieldsFormatter
 
 _FORMAT = "%(levelname)s | %(name)s | %(message)s"
 
@@ -114,3 +115,18 @@ def test_usage_report_counts_cache_hits_and_saved_cost(tmp_path, monkeypatch, ca
     out = capsys.readouterr().out
     assert "total 0.7500" in out
     assert "Response cache hits: 1  saved USD: 0.7500" in out
+
+
+def test_configure_logging_prints_extra_fields(monkeypatch, capsys):
+    root = logging.getLogger()
+    monkeypatch.setattr(root, "handlers", [])
+    handler = log_format.configure_logging()
+    assert isinstance(handler.formatter, ExtraFieldsFormatter)
+    assert root.handlers == [handler]
+    assert logging.getLogger("httpx").level == logging.WARNING
+
+    logging.getLogger("scripts.score_dev").warning(
+        "Comparator reply rows rejected", extra={"rejected": 2, "batch_pairs": 10}
+    )
+    err = capsys.readouterr().err
+    assert "Comparator reply rows rejected | rejected=2 batch_pairs=10" in err

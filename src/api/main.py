@@ -17,6 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from src.api.limiter import limiter
+from src.core.log_format import configure_logging
 from src.agents.consensus_explainer import ConsensusExplainerAgent
 from src.agents.claim_verifier import ClaimVerifierAgent
 from src.agents.thread_tracer import ThreadTracerAgent
@@ -208,35 +209,7 @@ async def root():
 
 
 # ---------------------------------------------------------------------------
-# Logging configuration (basic - can be replaced with structlog later)
+# Logging configuration (src/core/log_format.py, shared with the dev scripts)
 # ---------------------------------------------------------------------------
 
-_STANDARD_LOG_ATTRS = frozenset(
-    vars(logging.LogRecord("", 0, "", 0, "", None, None))
-) | {"message", "asctime", "color_message"}
-
-
-class ExtraFieldsFormatter(logging.Formatter):
-    """Append ``extra={...}`` fields as ``key=value`` after the message."""
-
-    def formatMessage(self, record: logging.LogRecord) -> str:
-        line = super().formatMessage(record)
-        extras = [
-            f"{key}={value}"
-            for key, value in vars(record).items()
-            if key not in _STANDARD_LOG_ATTRS and not key.startswith("_")
-        ]
-        return f"{line} | {' '.join(extras)}" if extras else line
-
-
-_log_handler = logging.StreamHandler()
-_log_handler.setFormatter(
-    ExtraFieldsFormatter("%(asctime)s | %(levelname)-8s | %(name)s | %(message)s")
-)
-logging.basicConfig(level=logging.INFO, handlers=[_log_handler])
-
-# httpx logs every request URL at INFO, query string included, and the OpenAlex
-# key travels as a query parameter. The usage ledger already records every
-# Azure call, so these loggers stay at WARNING.
-for _http_logger in ("httpx", "httpcore"):
-    logging.getLogger(_http_logger).setLevel(logging.WARNING)
+configure_logging()

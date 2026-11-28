@@ -30,6 +30,7 @@ if str(PROJECT_ROOT) not in sys.path:
 from scripts import dev_common  # noqa: E402
 from src.agents.base_agent import BudgetExceededError  # noqa: E402
 from src.agents.extractor import chunks_to_dicts  # noqa: E402
+from src.core.log_format import configure_logging  # noqa: E402
 from src.graph.schema import Claim  # noqa: E402
 from src.ingestion.pdf_parser import parse_pdf  # noqa: E402
 
@@ -80,6 +81,7 @@ def main() -> int:
     parser.add_argument("--pdf", type=Path, action="append", required=True)
     parser.add_argument("--max-usd", type=float, default=1.00)
     args = parser.parse_args()
+    configure_logging()
 
     dev_common.prepare_env(args.max_usd, "dev-extract")
     from src.agents.extractor import ExtractorAgent

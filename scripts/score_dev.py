@@ -36,6 +36,7 @@ from scripts import dev_common  # noqa: E402
 from src.agents.base_agent import BudgetExceededError  # noqa: E402
 from src.agents.comparator import BAD_PAIR as BAD_PAIR_NUMBER  # noqa: E402
 from src.agents.comparator import DUPLICATE as DUPLICATE_ROW  # noqa: E402
+from src.core.log_format import configure_logging  # noqa: E402
 from src.graph.schema import Claim  # noqa: E402
 
 DEFAULT_SET = PROJECT_ROOT / "eval" / "dev" / "edges_dev_v1.json"
@@ -394,6 +395,7 @@ def main() -> int:
     edges.add_argument("--set", type=Path, default=DEFAULT_SET)
     edges.add_argument("--max-usd", type=float, default=1.00)
     args = parser.parse_args()
+    configure_logging()
 
     dev_common.prepare_env(args.max_usd, "dev-edges")
     from src.agents.comparator import ComparatorAgent
