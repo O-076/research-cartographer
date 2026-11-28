@@ -82,3 +82,20 @@ def test_reasoning_warning_logged_once(monkeypatch, caplog):
         asyncio.run(agent.chat_completion("b", agent="test", purpose="warn"))
     warnings = [r for r in caplog.records if "reasoning tokens" in r.getMessage()]
     assert len(warnings) == 1
+
+
+@pytest.mark.parametrize(
+    "name, expected",
+    [
+        ("gpt-5.4-mini", True),
+        ("gpt-4o", True),
+        ("o3-mini", True),
+        ("o1", True),
+        ("o1-mini", False),
+        ("o1-preview", False),
+    ],
+)
+def test_json_mode_support(name, expected):
+    assert base_agent.supports_json_mode(name) is expected
+    body = _body(FakeAgent(azure_openai_deployment=name))
+    assert ("response_format" in body) is expected

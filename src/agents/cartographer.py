@@ -303,9 +303,10 @@ class CartographerAgent(BaseAgent):
                 for d in existing_claim_dicts
             ]
 
+            titles = await self._graph.get_paper_titles()
             comparator = self._get_comparator()
             edge_count = 0
-            async for edge in comparator.run(new_claims, existing_claims):
+            async for edge in comparator.run(new_claims, existing_claims, titles=titles):
                 if await self._write_edge(edge):
                     edge_count += 1
 

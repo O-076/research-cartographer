@@ -26,6 +26,7 @@ Hard technical problems in this project and how the code handles them. Values qu
 - Total LLM calls are capped by `Settings.comparator_max_calls` (500): the most similar pairs that fit are kept and the cut count is logged. Concurrency is limited by an `asyncio.Semaphore` of `Settings.comparator_concurrency` (15).
 - One log line per paper reports claims, pairs above threshold, pairs after top-k and calls planned.
 - Edges weaker than `Settings.comparator_min_edge_strength` (0.15) are dropped.
+- The prompt asks for numbered pairs and compact rows, so the reply cannot reference a claim outside the batch: a pair number outside 1..n is rejected in code. This replaces the earlier check that dropped edges naming claim ids not in the batch.
 
 ---
 

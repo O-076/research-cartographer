@@ -228,6 +228,16 @@ class GraphManager:
         """
         return await self._read_nodes(query, {"paper_id": paper_id}, "c")
 
+    async def get_paper_titles(self) -> dict[str, str]:
+        """Return paper id to title for every Paper node."""
+        query = """
+        MATCH (p:Paper)
+        RETURN p.id AS id, p.title AS title
+        """
+        async with self._session() as session:
+            result = await session.run(query, {})
+            return {r["id"]: r["title"] or "" async for r in result}
+
     async def get_claims_for_verification(self) -> list[dict[str, Any]]:
         """Return all claims with embeddings and paper titles for verification.
 

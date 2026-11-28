@@ -58,6 +58,15 @@ def is_reasoning_family(deployment: str) -> bool:
     return bool(_REASONING_FAMILY.match(deployment.strip()))
 
 
+# Deployment names in this family reject response_format json_object.
+_NO_JSON_MODE = re.compile(r"^o1-(mini|preview)", re.IGNORECASE)
+
+
+def supports_json_mode(deployment: str) -> bool:
+    """Return False for families without response_format json_object (o1-mini, o1-preview)."""
+    return not _NO_JSON_MODE.match(deployment.strip())
+
+
 # ---------------------------------------------------------------------------
 # Retry policy
 # ---------------------------------------------------------------------------
@@ -343,7 +352,7 @@ class BaseAgent:
         else:
             body["temperature"] = temperature
             body["max_tokens"] = max_tokens
-        if json_mode:
+        if json_mode and supports_json_mode(self._openai_deployment):
             body["response_format"] = {"type": "json_object"}
         return body
 
