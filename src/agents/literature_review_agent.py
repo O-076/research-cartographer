@@ -9,7 +9,7 @@ import json
 import logging
 from typing import Any
 
-from src.agents.base_agent import BaseAgent
+from src.agents.base_agent import BaseAgent, LLMResponseError
 
 logger = logging.getLogger(__name__)
 
@@ -79,7 +79,7 @@ class LiteratureReviewAgent(BaseAgent):
             parsed = json.loads(raw)
         except json.JSONDecodeError as exc:
             logger.error("LiteratureReviewAgent: JSON parse failed", extra={"error": str(exc)})
-            raise
+            raise LLMResponseError(f"Literature review reply is not valid JSON: {raw[:200]}") from exc
 
         return parsed
 

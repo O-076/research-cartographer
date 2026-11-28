@@ -10,13 +10,15 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from dotenv import load_dotenv
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
+from src.agents.base_agent import BudgetExceededError, LLMResponseError
 from src.api.limiter import limiter
+from src.api.models import ErrorResponse
 from src.core.log_format import configure_logging
 from src.agents.consensus_explainer import ConsensusExplainerAgent
 from src.agents.claim_verifier import ClaimVerifierAgent
@@ -148,6 +150,43 @@ class _StubCartographer:
 
 
 # ---------------------------------------------------------------------------
+# Error responses for LLM failures in request handlers
+# ---------------------------------------------------------------------------
+
+LLM_ERROR_MESSAGE = "The language model returned an unusable response. Try again."
+BUDGET_ERROR_MESSAGE = (
+    "The spend cap for this run (RC_MAX_RUN_USD) is reached; no more model calls are sent."
+)
+
+
+async def _llm_response_error(request: Request, exc: LLMResponseError) -> JSONResponse:
+    logger.warning(
+        "LLM response error in request", extra={"path": request.url.path, "error": str(exc)}
+    )
+    return JSONResponse(status_code=502, content=ErrorResponse(error=LLM_ERROR_MESSAGE).model_dump())
+
+
+async def _budget_exceeded(request: Request, exc: BudgetExceededError) -> JSONResponse:
+    logger.warning(
+        "Spend cap reached in request",
+        extra={"path": request.url.path, "total_usd": round(exc.total_usd, 6), "cap_usd": exc.cap_usd},
+    )
+    return JSONResponse(
+        status_code=503, content=ErrorResponse(error=BUDGET_ERROR_MESSAGE).model_dump()
+    )
+
+
+def install_error_handlers(app: FastAPI) -> None:
+    """Return HTTP 502 for LLMResponseError and 503 for BudgetExceededError.
+
+    Both bodies are ``{"error": "..."}`` with a fixed message; the details
+    go to the log only.
+    """
+    app.add_exception_handler(LLMResponseError, _llm_response_error)
+    app.add_exception_handler(BudgetExceededError, _budget_exceeded)
+
+
+# ---------------------------------------------------------------------------
 # Application factory
 # ---------------------------------------------------------------------------
 
@@ -163,6 +202,7 @@ app = FastAPI(
 
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+install_error_handlers(app)
 
 # CORS - fixed for security
 app.add_middleware(

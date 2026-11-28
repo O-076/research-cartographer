@@ -9,7 +9,7 @@ import json
 import logging
 from typing import Any
 
-from src.agents.base_agent import BaseAgent, LLMResponseError
+from src.agents.base_agent import BaseAgent, BudgetExceededError, LLMResponseError
 from src.core.config import get_settings
 
 logger = logging.getLogger(__name__)
@@ -68,6 +68,8 @@ class ClaimVerifierAgent(BaseAgent):
             stmt_embedding = await self.get_embedding(
                 statement, agent="claim_verifier", purpose="statement_embedding"
             )
+        except BudgetExceededError:
+            raise
         except Exception as exc:
             logger.error("Failed to embed statement", extra={"error": str(exc)})
             return empty
@@ -125,7 +127,12 @@ class ClaimVerifierAgent(BaseAgent):
             )
             parsed = json.loads(raw)
             results = parsed.get("results", [])
-        except (Exception, LLMResponseError) as exc:
+        except (BudgetExceededError, LLMResponseError):
+            # The route turns these into HTTP 503 and 502.
+            raise
+        except json.JSONDecodeError as exc:
+            raise LLMResponseError(f"Verifier reply is not valid JSON: {raw[:200]}") from exc
+        except Exception as exc:
             logger.warning("ClaimVerifier: LLM classification failed", extra={"error": str(exc)})
             results = []
 

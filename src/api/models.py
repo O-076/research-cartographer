@@ -128,6 +128,12 @@ class LiteratureReviewResponse(BaseModel):
     paper_count: int
 
 
+class ErrorResponse(BaseModel):
+    """Body of HTTP 502 (unusable LLM reply) and 503 (spend cap reached) responses."""
+
+    error: str
+
+
 class GapRunResponse(BaseModel):
     """Response for POST /gaps/run."""
 

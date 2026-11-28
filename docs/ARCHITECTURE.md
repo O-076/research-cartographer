@@ -210,6 +210,8 @@ All agents are stored on `app.state` and accessed by route handlers via `request
 
 The upload endpoint reads PDF bytes, creates a Paper node, then launches `cartographer.process_paper()` as a detached `asyncio.Task` so the client gets an immediate response.
 
+When a request handler gets `LLMResponseError` (an empty, truncated or unparseable model reply), the app returns HTTP 502; when it gets `BudgetExceededError` (`RC_MAX_RUN_USD` reached), HTTP 503. Both bodies are `ErrorResponse`, `{"error": "..."}`, with a fixed message; the details go to the log only (`install_error_handlers` in `main.py`). The Claim Verifier and the Literature Review agent raise these errors instead of returning empty results.
+
 Pipeline progress is mapped to percentages in `models.py`:
 ```
 queued: 0% -> extracting: 15% -> claims_ready: 35% -> comparing: 50%
