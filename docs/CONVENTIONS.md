@@ -14,7 +14,7 @@
 - **Imports:** stdlib first, third-party second, local third (separated by blank lines)
 
 ```python
-# ✅ Correct
+# Correct
 import asyncio
 import json
 from dataclasses import dataclass
@@ -151,10 +151,10 @@ Keep commits small and focused. One logical change per commit.
 
 ## What Not to Do
 
-- ❌ No `print()` statements in production code (use `logger`)
-- ❌ No hardcoded strings that should be constants
-- ❌ No synchronous HTTP calls in async code
-- ❌ No Cypher queries outside `graph_manager.py`
-- ❌ No direct Azure SDK calls outside the agent classes and uploaders
-- ❌ No `TODO` comments in committed code (add to TODO.md instead)
-- ❌ No commented-out code committed (delete it)
+- No `print()` statements in production code (use `logger`)
+- No hardcoded strings that should be constants
+- No synchronous HTTP calls in async code
+- No Cypher queries outside `graph_manager.py`
+- No direct Azure SDK calls outside the agent classes and uploaders
+- No `TODO` comments in committed code (add to the backlog in docs/ROADMAP.md instead)
+- No commented-out code committed (delete it)
