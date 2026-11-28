@@ -24,7 +24,7 @@ def test_extract_paper_and_summary(tmp_path, monkeypatch):
              "quote": "doubles throughput on benchmark Omega"}
     agent = fake(ExtractorAgent)(responses=[chat_response(json.dumps({"claims": [claim]}))])
 
-    paper_id, chunk_count, claims = asyncio.run(dev_extract.extract_paper(agent, pdf))
+    paper_id, chunk_count, claims, stats = asyncio.run(dev_extract.extract_paper(agent, pdf))
 
     assert paper_id == dev_extract.paper_id_for(b"%PDF-fake") and paper_id.startswith("pdf-")
     assert chunk_count == 1 and claims[0].quote_verified
@@ -33,6 +33,8 @@ def test_extract_paper_and_summary(tmp_path, monkeypatch):
     summary = dev_extract.paper_summary(pdf, chunk_count, claims, {
         "calls": 2, "cache_hits": 0, "failed": 0, "prompt_tokens": 1, "cached_tokens": 0,
         "completion_tokens": 1, "reasoning_tokens": 0, "cost_usd": 0.001, "unpriced_rows": 0,
-    })
+    }, {**stats, "retries": 1, "splits": 1})
     assert "chunks 1  claims 1  verified quotes 1 (100.0%)" in summary
     assert "per section: results 1" in summary
+    assert stats == {"truncated": 0, "retries": 0, "splits": 0, "halves_skipped": 0}
+    assert "truncation: retries 1  splits 1  halves skipped 0" in summary

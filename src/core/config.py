@@ -65,6 +65,9 @@ class Settings(BaseModel):
 
     # Extractor (src/agents/extractor.py)
     extractor_chunks_per_call: int = 6
+    # max_completion_tokens of the one retry after a truncated extraction
+    # reply, and of each half when the retry is truncated too.
+    extractor_retry_max_tokens: int = 12000
     # True skips claims whose quote is not found in the chunk text.
     drop_unverified_claims: bool = False
 

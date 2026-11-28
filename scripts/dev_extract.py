@@ -9,7 +9,8 @@ paper id is ``pdf-`` plus the first 12 hex characters of the PDF's sha256,
 so cache keys stay stable across runs. Never touches Neo4j.
 
 Writes ``runs/<run_id>/claims_dev.jsonl`` and prints per paper: chunks,
-claims, claims per section, verified quote share, calls and cost.
+claims, claims per section, verified quote share, truncation retries and
+splits, calls and cost.
 """
 
 from __future__ import annotations
@@ -55,25 +56,37 @@ def claim_row(pdf: Path, claim: Claim) -> dict[str, Any]:
     }
 
 
-def paper_summary(pdf: Path, chunk_count: int, claims: list[Claim], usage: dict) -> str:
+def paper_summary(
+    pdf: Path,
+    chunk_count: int,
+    claims: list[Claim],
+    usage: dict,
+    stats: dict[str, int] | None = None,
+) -> str:
     sections = Counter(c.section for c in claims)
     verified = sum(c.quote_verified for c in claims)
     share = f"{verified / len(claims):.1%}" if claims else "n/a"
     per_section = ", ".join(f"{s} {n}" for s, n in sorted(sections.items())) or "none"
+    stats = stats or {}
     return (
         f"{pdf.name}: chunks {chunk_count}  claims {len(claims)}  "
         f"verified quotes {verified} ({share})\n"
         f"  per section: {per_section}\n"
+        f"  truncation: retries {stats.get('retries', 0)}  splits {stats.get('splits', 0)}  "
+        f"halves skipped {stats.get('halves_skipped', 0)}\n"
         f"  {dev_common.format_totals(usage)}"
     )
 
 
-async def extract_paper(agent, pdf: Path) -> tuple[str, int, list[Claim]]:
+async def extract_paper(
+    agent, pdf: Path
+) -> tuple[str, int, list[Claim], dict[str, int]]:
+    """Return (paper id, chunk count, claims, the Extractor's truncation stats)."""
     pdf_bytes = pdf.read_bytes()
     paper_id = paper_id_for(pdf_bytes)
     chunks = await parse_pdf(pdf_bytes, paper_id)
     claims = [c async for c, _ in agent.run(paper_id, chunks=chunks_to_dicts(chunks))]
-    return paper_id, len(chunks), claims
+    return paper_id, len(chunks), claims, dict(agent.last_stats)
 
 
 def main() -> int:
@@ -91,17 +104,17 @@ def main() -> int:
     agent = ExtractorAgent()
     ledger.run_dir.mkdir(parents=True, exist_ok=True)
     out_path = ledger.run_dir / "claims_dev.jsonl"
-    done: list[tuple[Path, str, int, list[Claim]]] = []
+    done: list[tuple[Path, str, int, list[Claim], dict[str, int]]] = []
     status = 0
 
     async def go() -> None:
         try:
             with out_path.open("w", encoding="utf-8") as out:
                 for pdf in args.pdf:
-                    paper_id, chunk_count, claims = await extract_paper(agent, pdf)
+                    paper_id, chunk_count, claims, stats = await extract_paper(agent, pdf)
                     for claim in claims:
                         out.write(json.dumps(claim_row(pdf, claim)) + "\n")
-                    done.append((pdf, paper_id, chunk_count, claims))
+                    done.append((pdf, paper_id, chunk_count, claims, stats))
         finally:
             await agent.close()
 
@@ -112,9 +125,9 @@ def main() -> int:
         status = dev_common.BUDGET_EXIT_CODE
 
     by_paper = dev_common.totals_by_paper(dev_common.ledger_rows(ledger))
-    for pdf, paper_id, chunk_count, claims in done:
+    for pdf, paper_id, chunk_count, claims, stats in done:
         usage = by_paper.get(paper_id) or dev_common.totals([])
-        print(paper_summary(pdf, chunk_count, claims, usage))
+        print(paper_summary(pdf, chunk_count, claims, usage, stats))
     print(f"Run total: {dev_common.format_totals(dev_common.totals(dev_common.ledger_rows(ledger)))}")
     print(f"Wrote {out_path}")
     return status

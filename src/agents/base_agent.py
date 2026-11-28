@@ -150,6 +150,10 @@ class LLMResponseError(Exception):
     """Raised when the LLM returns unparseable output."""
 
 
+class LLMTruncatedError(LLMResponseError):
+    """Raised when a chat reply ended with finish_reason "length"."""
+
+
 class BudgetExceededError(Exception):
     """Raised before a request when the run total has reached RC_MAX_RUN_USD.
 
@@ -272,8 +276,9 @@ class BaseAgent:
 
         ``agent`` and ``purpose`` label the usage ledger row written for each
         attempt. Returns the raw text content of the first choice. Raises
-        ``LLMResponseError`` when the reply was cut off (finish_reason
-        "length") or its content is None or empty.
+        ``LLMTruncatedError`` (a ``LLMResponseError``) when the reply was cut
+        off (finish_reason "length") and ``LLMResponseError`` when its
+        content is None or empty.
         """
         system = system_prompt or self.SYSTEM_PROMPT
         if system_prompt:
@@ -324,7 +329,8 @@ class BaseAgent:
                     "finish_reason": finish_reason,
                 },
             )
-            raise LLMResponseError(
+            error = LLMTruncatedError if finish_reason == "length" else LLMResponseError
+            raise error(
                 f"LLM response {problem} for {agent}.{purpose} "
                 f"(finish_reason={finish_reason})"
             )
