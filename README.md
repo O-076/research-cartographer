@@ -102,4 +102,4 @@ This is a public repository. The `.env` file is gitignored and must never be com
 
 ## License
 
-MIT
+MIT. See [LICENSE](LICENSE).
