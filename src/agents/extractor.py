@@ -205,9 +205,11 @@ class ExtractorAgent(BaseAgent):
         for batch_start in range(0, len(all_chunks), chunks_per_call):
             batch = all_chunks[batch_start : batch_start + chunks_per_call]
             for sent, extracted in await self._extract_batch(paper_id, batch):
-                # Verify each quote against the exact chunk texts sent, then
-                # convert to schema Claim with embedding.
+                # Verify each quote against the exact chunk texts sent, embed
+                # the kept claims and their distinct concept names in batched
+                # requests, then convert to schema Claims.
                 batch_texts = [_chunk_text(chunk) for chunk in sent]
+                kept: list[tuple[ExtractedClaim, bool, str, int | None]] = []
                 for item in extracted:
                     claims_seen += 1
                     sections_coerced += int(item.section_coerced)
@@ -224,23 +226,18 @@ class ExtractorAgent(BaseAgent):
                         # Unverified: keep the old best-overlap chunk prefix, flagged.
                         source_chunk = self._best_source_chunk(sent, item.text)
                         quote_offset = None
+                    kept.append((item, located is not None, source_chunk, quote_offset))
 
-                    try:
-                        embedding = await self.get_embedding(
-                            item.text,
-                            agent="extractor",
-                            purpose="claim_embedding",
-                            paper_id=paper_id,
-                        )
-                    except BudgetExceededError:
-                        raise
-                    except Exception as exc:
-                        logger.warning(
-                            "Embedding generation failed; using empty vector",
-                            extra={"error": str(exc)},
-                        )
-                        embedding = []
-
+                claim_vectors = await self._embed_or_empty(
+                    [item.text for item, *_ in kept], "claim_embedding", paper_id
+                )
+                names = list(dict.fromkeys(c for item, *_ in kept for c in item.concepts))
+                concept_vectors = dict(
+                    zip(names, await self._embed_or_empty(names, "concept_embedding", paper_id))
+                )
+                for (item, verified, source_chunk, quote_offset), embedding in zip(
+                    kept, claim_vectors
+                ):
                     claim = Claim(
                         id=str(uuid.uuid4()),
                         paper_id=paper_id,
@@ -251,26 +248,14 @@ class ExtractorAgent(BaseAgent):
                         embedding=embedding,
                         source_chunk_text=source_chunk,
                         quote=item.quote,
-                        quote_verified=located is not None,
+                        quote_verified=verified,
                         quote_char_offset=quote_offset,
                     )
-                
-                    # Extract and embed Concepts
-                    concepts = []
-                    for c_name in item.concepts:
-                        c_id = concept_id(c_name)
-                        try:
-                            c_emb = await self.get_embedding(
-                                c_name,
-                                agent="extractor",
-                                purpose="concept_embedding",
-                                paper_id=paper_id,
-                            )
-                        except BudgetExceededError:
-                            raise
-                        except Exception:
-                            c_emb = []
-                        concepts.append(Concept(id=c_id, name=c_name, embedding=c_emb))
+                    concepts = [
+                        Concept(id=concept_id(name), name=name,
+                                embedding=concept_vectors.get(name, []))
+                        for name in item.concepts
+                    ]
 
                     logger.debug(
                         "Claim extracted",
@@ -297,6 +282,28 @@ class ExtractorAgent(BaseAgent):
     # ------------------------------------------------------------------
     # Extraction calls and truncation handling
     # ------------------------------------------------------------------
+
+    async def _embed_or_empty(
+        self, texts: list[str], purpose: str, paper_id: str
+    ) -> list[list[float]]:
+        """Embed ``texts`` in batched requests; a failure gives empty vectors with a WARNING.
+
+        ``BudgetExceededError`` propagates.
+        """
+        if not texts:
+            return []
+        try:
+            return await self.get_embeddings_batch(
+                texts, agent="extractor", purpose=purpose, paper_id=paper_id
+            )
+        except BudgetExceededError:
+            raise
+        except Exception as exc:
+            logger.warning(
+                "Embedding generation failed; using empty vectors",
+                extra={"purpose": purpose, "texts": len(texts), "error": str(exc)},
+            )
+            return [[] for _ in texts]
 
     def _count(self, key: str) -> None:
         self.last_stats[key] = self.last_stats.get(key, 0) + 1

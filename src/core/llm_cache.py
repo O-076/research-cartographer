@@ -3,8 +3,9 @@
 The key is the sha256 of canonical JSON holding the deployment name, the
 api-version and the full request body, so any change to the prompt, the
 token limit or the model gives a new key. Each entry is one JSON file under
-``<root>/<first two hex chars>/<key>.json``. Embedding requests carry one
-input text each, so embeddings are cached per text.
+``<root>/<first two hex chars>/<key>.json``. Embeddings are cached per
+text under the key of a single-text request (``{"input": text}``), also when
+``BaseAgent.get_embeddings_batch`` sends many texts in one request.
 
 Only successful responses are stored; callers decide what counts as
 successful. Delete the cache directory to force fresh calls.

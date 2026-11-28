@@ -43,6 +43,15 @@ def embedding_response(vector: list[float]) -> dict[str, Any]:
     }
 
 
+def embedding_batch_response(vectors: list[list[float]]) -> dict[str, Any]:
+    """Return an embeddings body for a list input, one indexed vector per text."""
+    return {
+        "model": "text-embedding-3-large",
+        "data": [{"embedding": v, "index": i} for i, v in enumerate(vectors)],
+        "usage": {"prompt_tokens": 5 * len(vectors), "total_tokens": 5 * len(vectors)},
+    }
+
+
 def http_error(status: int, headers: dict[str, str] | None = None) -> httpx.HTTPStatusError:
     """Build an HTTPStatusError as raise_for_status() would."""
     request = httpx.Request("POST", "https://example.invalid")
@@ -89,6 +98,8 @@ class FakeTransport:
         self.requests.append({"url": url, "body": body})
         if self.embed_responses:
             return self._resolve(self.embed_responses.pop(0), body)
+        if isinstance(body["input"], list):
+            return embedding_batch_response([self.embed(text) for text in body["input"]])
         return embedding_response(self.embed(body["input"]))
 
 

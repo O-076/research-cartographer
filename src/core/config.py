@@ -99,6 +99,9 @@ class Settings(BaseModel):
     # scripts/run_gaps.py; "per_upload": after every paper, as before.
     gap_finder_mode: Literal["on_demand", "per_upload"] = "on_demand"
 
+    # Embeddings: texts per request in BaseAgent.get_embeddings_batch
+    embed_batch_size: int = 64
+
     # PDF chunking (src/ingestion/pdf_parser.py)
     chunk_size_tokens: int = 500
     chunk_overlap_tokens: int = 50

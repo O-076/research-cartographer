@@ -405,15 +405,8 @@ class BaseAgent:
     # Azure OpenAI - Embeddings
     # ------------------------------------------------------------------
 
-    async def get_embedding(
-        self,
-        text: str,
-        *,
-        agent: str,
-        purpose: str,
-        paper_id: str | None = None,
-    ) -> list[float]:
-        """Generate a single embedding via the Azure OpenAI embedding deployment."""
+    def _embedding_request(self) -> tuple[str, dict[str, str]]:
+        """Return the embeddings URL and headers."""
         url = (
             f"{self._openai_endpoint}/openai/deployments/"
             f"{self._embedding_deployment}/embeddings"
@@ -423,6 +416,18 @@ class BaseAgent:
             "api-key": self._openai_key,
             "Content-Type": "application/json",
         }
+        return url, headers
+
+    async def get_embedding(
+        self,
+        text: str,
+        *,
+        agent: str,
+        purpose: str,
+        paper_id: str | None = None,
+    ) -> list[float]:
+        """Generate a single embedding via the Azure OpenAI embedding deployment."""
+        url, headers = self._embedding_request()
         # No ``dimensions`` parameter: vectors keep the deployment's native size.
         body = {"input": text}
 
@@ -449,12 +454,84 @@ class BaseAgent:
         purpose: str,
         paper_id: str | None = None,
     ) -> list[list[float]]:
-        """Generate embeddings for multiple texts in parallel."""
-        tasks = [
-            self.get_embedding(text, agent=agent, purpose=purpose, paper_id=paper_id)
-            for text in texts
-        ]
-        return await asyncio.gather(*tasks)
+        """Return one embedding per text, in the order of ``texts``.
+
+        With RC_LLM_CACHE on, each text is looked up under the same
+        single-text key ``get_embedding`` uses (one ``cache_hit`` row per
+        text found). The remaining distinct texts are sent in requests of up
+        to ``Settings.embed_batch_size`` inputs, run concurrently, one ledger
+        row per attempt. Each returned vector is stored under its own
+        single-text key, so later single or batched calls reuse it. Raises
+        ``LLMResponseError`` when a reply has the wrong number of vectors;
+        ``BudgetExceededError`` is raised after the other requests finish.
+        """
+        if not texts:
+            return []
+        model = self._embedding_deployment
+        version = self._settings.embeddings_api_version
+        found: dict[str, list[float]] = {}
+        missing: list[str] = []
+        for text in dict.fromkeys(texts):
+            if self._cache is not None:
+                hit = self._cached(
+                    cache_key(model, version, {"input": text}),
+                    model=model, agent=agent, purpose=purpose, paper_id=paper_id,
+                )
+                if hit is not None and _embedding_cacheable(hit):
+                    found[text] = hit["data"][0]["embedding"]
+                    continue
+            missing.append(text)
+
+        size = max(1, self._settings.embed_batch_size)
+        chunks = [missing[i : i + size] for i in range(0, len(missing), size)]
+        results = await asyncio.gather(
+            *(self._embed_chunk(chunk, agent=agent, purpose=purpose, paper_id=paper_id)
+              for chunk in chunks),
+            return_exceptions=True,
+        )
+        errors = [r for r in results if isinstance(r, BaseException)]
+        if errors:
+            raise next((e for e in errors if isinstance(e, BudgetExceededError)), errors[0])
+        for chunk, vectors in zip(chunks, results):
+            found.update(zip(chunk, vectors))
+        return [found[text] for text in texts]
+
+    async def _embed_chunk(
+        self, texts: list[str], *, agent: str, purpose: str, paper_id: str | None
+    ) -> list[list[float]]:
+        """Send one embeddings request with a list input; cache each vector per text."""
+        url, headers = self._embedding_request()
+        model = self._embedding_deployment
+        version = self._settings.embeddings_api_version
+        data = await self._post_attempts(
+            self._post_embeddings, url, {"input": list(texts)}, headers,
+            model=model, agent=agent, purpose=purpose, paper_id=paper_id,
+        )
+        items = sorted(data.get("data") or [], key=lambda item: item.get("index", 0))
+        if len(items) != len(texts):
+            raise LLMResponseError(
+                f"Embeddings reply has {len(items)} vectors for {len(texts)} inputs"
+            )
+        vectors = [list(item.get("embedding") or []) for item in items]
+        if self._cache is not None:
+            # Per-text entries in the single-text shape; the request's prompt
+            # tokens are split across the texts by character share.
+            total_tokens = (data.get("usage") or {}).get("prompt_tokens") or 0
+            total_chars = sum(len(text) for text in texts) or 1
+            for text, vector in zip(texts, vectors):
+                if not vector:
+                    continue
+                share = round(total_tokens * len(text) / total_chars)
+                entry = {
+                    "model": data.get("model"),
+                    "data": [{"embedding": vector, "index": 0}],
+                    "usage": {"prompt_tokens": share, "total_tokens": share},
+                }
+                try:
+                    self._cache.put(cache_key(model, version, {"input": text}), entry)
+                except OSError as exc:
+                    logger.warning("LLM cache write failed: %s", exc)
+        return vectors
 
     # ------------------------------------------------------------------
     # Retry loop with one usage ledger row per attempt
@@ -484,23 +561,58 @@ class BaseAgent:
         key: str | None = None
         if self._cache is not None:
             key = cache_key(model, api_version, body)
-            started = time.perf_counter()
-            hit = self._cache.get(key)
+            hit = self._cached(
+                key, model=model, agent=agent, purpose=purpose, paper_id=paper_id
+            )
             if hit is not None:
-                row = {
-                    "timestamp": datetime.now(timezone.utc).isoformat(),
-                    "agent": agent,
-                    "purpose": purpose,
-                    "model": model,
-                    "paper_id": paper_id,
-                    "attempt": None,
-                    "latency_ms": _elapsed_ms(started),
-                    "status": CACHE_HIT_STATUS,
-                    **usage_fields(hit),
-                }
-                _safe_ledger_call(self._ledger.record, row)
                 return hit
 
+        data = await self._post_attempts(
+            post, url, body, headers,
+            model=model, agent=agent, purpose=purpose, paper_id=paper_id,
+        )
+        if key is not None and cacheable(data):
+            try:
+                self._cache.put(key, data)
+            except OSError as exc:
+                logger.warning("LLM cache write failed: %s", exc)
+        return data
+
+    def _cached(
+        self, key: str, *, model: str, agent: str, purpose: str, paper_id: str | None
+    ) -> dict[str, Any] | None:
+        """Return the cached body for ``key`` and record a cache_hit row, or None."""
+        started = time.perf_counter()
+        hit = self._cache.get(key) if self._cache is not None else None
+        if hit is None:
+            return None
+        row = {
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "agent": agent,
+            "purpose": purpose,
+            "model": model,
+            "paper_id": paper_id,
+            "attempt": None,
+            "latency_ms": _elapsed_ms(started),
+            "status": CACHE_HIT_STATUS,
+            **usage_fields(hit),
+        }
+        _safe_ledger_call(self._ledger.record, row)
+        return hit
+
+    async def _post_attempts(
+        self,
+        post: Callable[[str, dict[str, Any], dict[str, str]], Awaitable[dict[str, Any]]],
+        url: str,
+        body: dict[str, Any],
+        headers: dict[str, str],
+        *,
+        model: str,
+        agent: str,
+        purpose: str,
+        paper_id: str | None,
+    ) -> dict[str, Any]:
+        """Run ``post`` under the retry policy, one ledger row per attempt, no cache."""
         retrying = AsyncRetrying(**_retry_policy())
         async for attempt in retrying:
             with attempt:
@@ -525,11 +637,6 @@ class BaseAgent:
                 row["status"] = "ok"
                 row.update(usage_fields(data))
                 _safe_ledger_call(self._ledger.record, row)
-                if key is not None and cacheable(data):
-                    try:
-                        self._cache.put(key, data)
-                    except OSError as exc:
-                        logger.warning("LLM cache write failed: %s", exc)
                 return data
         raise RuntimeError("Retry loop ended without a result")
 

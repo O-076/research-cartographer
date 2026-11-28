@@ -79,10 +79,13 @@ def test_embeddings_are_cached_per_text_across_batches(cache_on):
 
     batch(["alpha", "beta"])
     batch(["beta", "gamma"])
-    sent = sorted(r["body"]["input"] for r in agent.requests)
-    assert sent == ["alpha", "beta", "gamma"]
+    assert [r["body"]["input"] for r in agent.requests] == [["alpha", "beta"], ["gamma"]]
     statuses = [r["status"] for r in _rows()]
     assert statuses.count("cache_hit") == 1
+    # A batched vector is stored under the single-text key get_embedding uses.
+    asyncio.run(agent.get_embedding("gamma", agent="extractor", purpose="claim_embedding"))
+    assert len(agent.requests) == 2
+    assert [r["status"] for r in _rows()].count("cache_hit") == 2
 
 
 def test_key_depends_on_deployment_api_version_and_body():
