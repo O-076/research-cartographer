@@ -178,6 +178,8 @@ def fold_trace(
                     record["batch_error"] = event["error"]
             continue
         pair = event.get("pair")
+        if kind == "row" and pair is None and event["status"] == "none":
+            continue  # a NONE row is model_none, never a rejected row
         if kind == "row" and pair is None:
             reason = event["reason"] or BAD_PAIR_NUMBER
             rejected_rows.append({"batch": batch, "row": event["row"], "reason": reason})
@@ -205,9 +207,10 @@ def _decide(record: dict[str, Any]) -> None:
     accepted = [r for r in rows if r["status"] == "accepted"]
     shown = accepted[0] if accepted else (rows[0] if rows else None)
     raw = shown["row"] if shown else None
-    record["raw_relation"] = _raw(raw[1]) if raw else ""
-    record["raw_direction"] = _raw(raw[2]) if raw else ""
-    record["raw_strength"] = _raw(raw[3]) if raw else ""
+    for key, index in (("raw_relation", 1), ("raw_direction", 2), ("raw_strength", 3)):
+        # Short NONE rows may lack the later fields.
+        has_field = isinstance(raw, list) and len(raw) > index
+        record[key] = _raw(raw[index]) if has_field else ""
     strength, check = record["strength"], record["check"]
     if record["batch_status"] is None:
         dropped, reason = NOT_SENT, "batch not sent"

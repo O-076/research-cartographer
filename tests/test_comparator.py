@@ -1,6 +1,7 @@
 """Comparator: stable edge ids, compact numbered replies, end-to-end on the synthetic corpus."""
 
 import asyncio
+import hashlib
 import json
 import logging
 import re
@@ -188,13 +189,21 @@ def test_build_user_message_numbers_pairs_from_one():
         [True, "SUPPORTS", "ab", 0.9, "r"],
         [1.0, "SUPPORTS", "ab", 0.9, "r"],
         [1, "RELATED", "ab", 0.9, "r"],  # unknown relation
-        [1, "supports", "ab", 0.9, "r"],  # labels are upper case
-        [1, "SUPPORTS", "a_to_b", 0.9, "r"],  # bad direction
-        [1, "SUPPORTS", "AB", 0.9, "r"],
+        [1, None, "ab", 0.9, "r"],
+        [1, "SUPPORTS", "a_to_b", 0.9, "r"],  # letters "atob"
+        [1, "SUPPORTS", "ac", 0.9, "r"],
+        [1, "SUPPORTS", "", 0.9, "r"],
+        [1, "SUPPORTS", None, 0.9, "r"],
         [1, "SUPPORTS", "ab", 1.5, "r"],  # strength out of range
         [1, "SUPPORTS", "ab", -0.1, "r"],
-        [1, "SUPPORTS", "ab", "0.9", "r"],
+        [1, "SUPPORTS", "ab", "1.5", "r"],
+        [1, "SUPPORTS", "ab", "high", "r"],
+        [1, "SUPPORTS", "ab", "", "r"],
         [1, "SUPPORTS", "ab", float("nan"), "r"],
+        [1, "SUPPORTS", "ab", "nan", "r"],
+        [1, "SUPPORTS", "ab", "inf", "r"],
+        [1, "SUPPORTS", "ab", True, "r"],
+        [1, "SUPPORTS", "ab", None, "r"],
         [1, "SUPPORTS", "ab", 0.9],  # wrong shape
         {"n": 1},
     ],
@@ -202,6 +211,69 @@ def test_build_user_message_numbers_pairs_from_one():
 def test_parser_rejects_bad_rows(row):
     verdicts, rejected = parse_compact_reply(json.dumps({"r": [row]}), n_pairs=2)
     assert verdicts == [] and rejected == 1
+
+
+@pytest.mark.parametrize(
+    "relation, direction, strength, expected",
+    [
+        ("SUPPORTS", "ab", 0.74, ("SUPPORTS", "ab", 0.74)),
+        (" supports ", "ab", 0.74, ("SUPPORTS", "ab", 0.74)),
+        ("Extends", "ba", 1, ("EXTENDS", "ba", 1.0)),
+        ("REFINES", "ab", 0, ("REFINES", "ab", 0.0)),
+        ("SUPPORTS", "ab", "0.74", ("SUPPORTS", "ab", 0.74)),
+        ("SUPPORTS", "ab", " 0.74 ", ("SUPPORTS", "ab", 0.74)),
+        ("SUPPORTS", "ab", "1", ("SUPPORTS", "ab", 1.0)),
+        ("SUPPORTS", "a b", 0.9, ("SUPPORTS", "ab", 0.9)),
+        ("SUPPORTS", "A_B", 0.9, ("SUPPORTS", "ab", 0.9)),
+        ("SUPPORTS", "a->b", 0.9, ("SUPPORTS", "ab", 0.9)),
+        ("SUPPORTS", "AB", 0.9, ("SUPPORTS", "ab", 0.9)),
+        ("SUPPORTS", "B -> A", 0.9, ("SUPPORTS", "ba", 0.9)),
+    ],
+)
+def test_parser_accepts_harmless_format_variations(relation, direction, strength, expected):
+    row = [1, relation, direction, strength, " r "]
+    (result,) = classify_rows(json.dumps({"r": [row]}), n_pairs=2)
+    assert result.status == "accepted" and result.row == row
+    v = result.verdict
+    assert (v.relation, v.direction, v.strength) == expected
+    assert type(v.strength) is float and v.reason == "r"
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        [2, "NONE"],
+        [2, " none "],
+        [2, "None", "-", "high"],
+        [2, "NONE", None, None, None, "extra"],
+        [9, "NONE"],  # bad pair number, still NONE
+        ["x", "NONE", "ab", 0.0, "r"],
+    ],
+)
+def test_any_none_row_counts_as_model_none(row):
+    (result,) = classify_rows(json.dumps({"r": [row]}), n_pairs=2)
+    assert result.status == "none" and result.reason == ""
+    assert result.pair_number == (2 if row[0] == 2 else None)
+    assert parse_compact_reply(json.dumps({"r": [row]}), n_pairs=2) == ([], 0)
+
+
+# sha256 of each request body (json.dumps, sort_keys=True) for the synthetic
+# corpus run, captured on master before the parser accepted format variations.
+_MASTER_BODY_HASHES = sorted([
+    "42b9b974e0ca2da60c5767ce58ef4a9114d20555e311b262709e4e5473076d8a",
+    "1e251f01ea1bee042e7f5e25e8e0b6c42a3c7b250307862507e23786b1dbb0d5",
+    "4dcc6932c6b1e54cf1a66975ea5df73de0628808e500d9489556d526a75c9020",
+])
+
+
+def test_request_bodies_unchanged():
+    agent = _comparator([_fake_llm])
+    asyncio.run(_collect(agent))
+    hashes = sorted(
+        hashlib.sha256(json.dumps(r["body"], sort_keys=True).encode()).hexdigest()
+        for r in agent.requests
+    )
+    assert hashes == _MASTER_BODY_HASHES
 
 
 def test_parser_accepts_valid_rows_skips_none_and_rejects_repeats():
@@ -286,7 +358,7 @@ def test_classify_rows_names_each_rejection_reason():
                 [9, "SUPPORTS", "ab", 0.9, "pair out of range"],
                 [2, "MAYBE", "ab", 0.9, "relation"],
                 [2, "EXTENDS", "a_to_b", 0.9, "direction"],
-                [2, "EXTENDS", "ab", "0.9", "strength"],
+                [2, "EXTENDS", "ab", "high", "strength"],
                 [1, "REFINES", "ab", 0.8, "repeat"],
                 [2, "NONE", "ab", 0.0, "none"],
                 [1, "SUPPORTS"],

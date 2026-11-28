@@ -152,6 +152,7 @@ TRACE_ITEMS = {
     "T5": "Kappa prefers small batches.",  # below the strength threshold
     "T6": "Kappa improves with loss Q.",  # contradiction check rejects
     "T7": "Kappa degrades with dropout.",  # contradiction check keeps
+    "T8": "Kappa skips layer norm.",  # short NONE row
 }
 TRACE_ROWS = {
     "T1": ["SUPPORTS", "ab", 0.9],
@@ -162,6 +163,7 @@ TRACE_ROWS = {
     "T7": ["CONTRADICTS", "ab", 0.8],
 }
 UNMATCHED = [[99, "SUPPORTS", "ab", 0.9, "no such pair"], ["junk"]]
+UNMATCHED_NONE = [98, "NONE"]  # NONE with a bad pair number: not a rejected row
 
 
 def _trace_set(tmp_path):
@@ -192,11 +194,13 @@ def _trace_llm(body: dict) -> dict:
     rows = []
     for number, text_a in _PAIR.findall(user):
         item = item_by_text[text_a]
-        if item in TRACE_ROWS:
+        if item == "T8":
+            rows.append([int(number), " none "])
+        elif item in TRACE_ROWS:
             rows.append([int(number), *TRACE_ROWS[item], f"reason {item}"])
             if item == "T1":
                 rows.append([int(number), "REFINES", "ab", 0.7, "repeat"])
-    return chat_response(json.dumps({"r": rows + UNMATCHED}))
+    return chat_response(json.dumps({"r": rows + UNMATCHED + [UNMATCHED_NONE]}))
 
 
 def test_trace_records_the_stage_each_pair_is_dropped_at(tmp_path, capsys):
@@ -217,23 +221,26 @@ def test_trace_records_the_stage_each_pair_is_dropped_at(tmp_path, capsys):
         "T5": ("strength_filter", "EXTENDS", "ba", "0.1"),
         "T6": ("contradiction_check", "CONTRADICTS", "ab", "0.8"),
         "T7": ("", "CONTRADICTS", "ab", "0.8"),
+        "T8": ("model_none", " none ", "", ""),
     }
     assert rows["T4"]["drop_reason"] == "bad direction"
     assert rows["T5"]["drop_reason"] == "strength 0.1 < threshold 0.15"
     assert rows["T6"]["drop_reason"] == "same_scope=true conflict=false: check reason"
     assert rows["T7"]["prediction"] == "CONTRADICTS"
 
-    drops = {"contradiction_check": 1, "kept": 2, "model_none": 1, "omitted": 1,
+    drops = {"contradiction_check": 1, "kept": 2, "model_none": 2, "omitted": 1,
              "strength_filter": 1, "validation": 1}
     assert summary["dropped_at"] == drops
     out = capsys.readouterr().out
-    assert ("dropped_at: contradiction_check 1  kept 2  model_none 1  omitted 1  "
+    assert ("dropped_at: contradiction_check 1  kept 2  model_none 2  omitted 1  "
             "strength_filter 1  validation 1") in out
 
     rejected = [json.loads(line) for line in
                 (out_dir / "rejected_rows.jsonl").read_text().splitlines()]
     assert {"batch": 1, "row": UNMATCHED[0], "reason": "bad pair number"} in rejected
     assert {"batch": 1, "row": UNMATCHED[1], "reason": "other"} in rejected
+    assert all(r["row"] != UNMATCHED_NONE for r in rejected)
+    assert len(rejected) == 3
     repeat = [r for r in rejected if r["reason"] == "duplicate"]
     assert len(repeat) == 1 and repeat[0]["row"][1:] == ["REFINES", "ab", 0.7, "repeat"]
 

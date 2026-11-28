@@ -109,6 +109,38 @@ def _is_number(value: Any) -> bool:
     )
 
 
+def _norm_relation(value: Any) -> str | None:
+    """Relation label after stripping whitespace and upper-casing; None if not a string."""
+    return value.strip().upper() if isinstance(value, str) else None
+
+
+def _norm_direction(value: Any) -> str | None:
+    """Direction with every non-letter removed, lower-cased; None unless "ab" or "ba"."""
+    if not isinstance(value, str):
+        return None
+    letters = "".join(c for c in value.lower() if c.isalpha())
+    return letters if letters in DIRECTIONS else None
+
+
+def _norm_strength(value: Any) -> float | None:
+    """Strength as a float in [0, 1] from an int, float or numeric string; else None."""
+    if isinstance(value, str):
+        try:
+            value = float(value.strip())
+        except ValueError:
+            return None
+    if not _is_number(value) or not 0.0 <= value <= 1.0:
+        return None
+    return float(value)
+
+
+def _norm_bool(value: Any) -> Any:
+    """A bool, or "true"/"false" in any case as a bool; anything else unchanged."""
+    if isinstance(value, str) and value.lower() in ("true", "false"):
+        return value.lower() == "true"
+    return value
+
+
 # Row statuses and rejection reasons of classify_rows.
 ROW_ACCEPTED, ROW_NONE, ROW_REJECTED = "accepted", "none", "rejected"
 BAD_PAIR, BAD_RELATION, BAD_DIRECTION = "bad pair number", "bad relation", "bad direction"
@@ -148,32 +180,42 @@ def _valid_pair_number(number: Any, n_pairs: int) -> bool:
 def classify_rows(raw: str, n_pairs: int) -> list[RowResult]:
     """Classify every row of ``{"r": [[n, relation, direction, strength, reason], ...]}``.
 
-    A row is rejected when it is not a 5-item list (``other``), ``n`` is not a
-    pair number of this batch, the relation is not one of ``RELATIONS``, the
-    direction is not "ab" or "ba", the strength is not a number in [0, 1], or
-    an earlier row for the same pair number was accepted (``duplicate``).
-    Rows labelled NONE get status ``none``. Raises ``LLMResponseError`` when
-    the reply is not a JSON object with an ``"r"`` list.
+    Harmless format variations are accepted: the relation after stripping
+    whitespace and upper-casing, the direction after lower-casing and removing
+    every non-letter ("a b", "A_B" and "a->b" become "ab"), and the strength
+    as an int, float or numeric string. A list row of any length whose
+    relation (item 2) normalizes to NONE gets status ``none``.
+
+    Otherwise a row is rejected when it is not a 5-item list (``other``),
+    ``n`` is not a pair number of this batch, the relation is not one of
+    ``RELATIONS``, the direction is not "ab" or "ba", the strength is not a
+    finite number in [0, 1], or an earlier row for the same pair number was
+    accepted (``duplicate``). Raises ``LLMResponseError`` when the reply is
+    not a JSON object with an ``"r"`` list.
     """
     results: list[RowResult] = []
     seen: set[int] = set()
     for row in _load_reply(raw):
+        if isinstance(row, list) and len(row) >= 2 and _norm_relation(row[1]) == "NONE":
+            pair_number = row[0] if _valid_pair_number(row[0], n_pairs) else None
+            results.append(RowResult(row, pair_number, ROW_NONE))
+            continue
         if not (isinstance(row, list) and len(row) == 5):
             results.append(RowResult(row, None, ROW_REJECTED, OTHER))
             continue
-        number, relation, direction, strength, reason = row
+        number, raw_relation, raw_direction, raw_strength, reason = row
         pair_number = number if _valid_pair_number(number, n_pairs) else None
-        if relation == "NONE":
-            results.append(RowResult(row, pair_number, ROW_NONE))
-            continue
+        relation = _norm_relation(raw_relation)
+        direction = _norm_direction(raw_direction)
+        strength = _norm_strength(raw_strength)
         problem = ""
         if pair_number is None:
             problem = BAD_PAIR
         elif relation not in RELATIONS:
             problem = BAD_RELATION
-        elif direction not in DIRECTIONS:
+        elif direction is None:
             problem = BAD_DIRECTION
-        elif not _is_number(strength) or not 0.0 <= strength <= 1.0:
+        elif strength is None:
             problem = BAD_STRENGTH
         elif pair_number in seen:
             problem = DUPLICATE
@@ -181,9 +223,7 @@ def classify_rows(raw: str, n_pairs: int) -> list[RowResult]:
             results.append(RowResult(row, pair_number, ROW_REJECTED, problem))
             continue
         seen.add(pair_number)
-        verdict = PairVerdict(
-            pair_number, relation, direction, float(strength), str(reason).strip()
-        )
+        verdict = PairVerdict(pair_number, relation, direction, strength, str(reason).strip())
         results.append(RowResult(row, pair_number, ROW_ACCEPTED, verdict=verdict))
     return results
 
@@ -231,8 +271,9 @@ def build_check_message(claim_a: Claim, claim_b: Claim, titles: dict[str, str]) 
 def parse_check_details(raw: str) -> dict[str, Any]:
     """Return ``same_scope``, ``conflict``, ``reason`` and ``keep`` of a check reply.
 
-    ``same_scope`` and ``conflict`` are the JSON values as returned (None when
-    missing). ``keep`` is True only when both are the JSON value true. Raises
+    ``same_scope`` and ``conflict`` are the values as returned (None when
+    missing), except that the strings "true" and "false" in any case become
+    booleans. ``keep`` is True only when both are then True. Raises
     ``LLMResponseError`` when the reply is not a JSON object.
     """
     try:
@@ -241,7 +282,8 @@ def parse_check_details(raw: str) -> dict[str, Any]:
         raise LLMResponseError(f"Contradiction check reply is not valid JSON: {raw[:200]}") from exc
     if not isinstance(data, dict):
         raise LLMResponseError("Contradiction check reply is not a JSON object")
-    same_scope, conflict = data.get("same_scope"), data.get("conflict")
+    same_scope = _norm_bool(data.get("same_scope"))
+    conflict = _norm_bool(data.get("conflict"))
     return {
         "same_scope": same_scope,
         "conflict": conflict,

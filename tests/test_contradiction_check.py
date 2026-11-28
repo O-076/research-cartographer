@@ -6,7 +6,11 @@ import logging
 
 import pytest
 
-from src.agents.comparator import _CONTRADICTION_CHECK_PROMPT, ComparatorAgent
+from src.agents.comparator import (
+    _CONTRADICTION_CHECK_PROMPT,
+    ComparatorAgent,
+    parse_check_details,
+)
 from src.core.ledger import get_ledger
 from src.graph.schema import Claim, edge_to_props
 from tests.fakes import chat_response, fake
@@ -66,7 +70,8 @@ def test_confirmed_contradiction_is_kept_with_check_reason(caplog):
 
 @pytest.mark.parametrize(
     "same_scope, conflict",
-    [(False, True), (True, False), (False, False), ("true", True), (True, "true"), (None, True)],
+    [(False, True), (True, False), (False, False), (None, True), ("false", True),
+     (True, "FALSE"), ("yes", True), (True, 1), ("true ", True)],
 )
 def test_contradiction_dropped_unless_both_flags_are_true(same_scope, conflict, caplog):
     agent = _agent("CONTRADICTS", _check(same_scope, conflict))
@@ -74,6 +79,24 @@ def test_contradiction_dropped_unless_both_flags_are_true(same_scope, conflict, 
         assert _run(agent) == []
     (log,) = [r for r in caplog.records if r.getMessage() == "Contradiction check"]
     assert (log.kept, log.dropped) == (0, 1)
+
+
+@pytest.mark.parametrize(
+    "same_scope, conflict",
+    [("true", True), (True, "true"), ("TRUE", "True"), ("tRuE", "true")],
+)
+def test_true_strings_in_any_case_count_as_true(same_scope, conflict, caplog):
+    agent = _agent("CONTRADICTS", _check(same_scope, conflict))
+    with caplog.at_level(logging.INFO, logger="src.agents.comparator"):
+        (edge,) = _run(agent)
+    assert edge.type == "contradicts"
+    (log,) = [r for r in caplog.records if r.getMessage() == "Contradiction check"]
+    assert (log.kept, log.dropped) == (1, 0)
+
+
+def test_false_strings_become_booleans():
+    details = parse_check_details(_check("False", "TRUE"))
+    assert (details["same_scope"], details["conflict"], details["keep"]) == (False, True, False)
 
 
 @pytest.mark.parametrize("reply", ["not json", "[1, 2]"])
