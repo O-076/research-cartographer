@@ -20,7 +20,8 @@ When a paper is uploaded, the graph updates live: claim nodes appear, edges form
 ## Known gaps
 
 - Foundry IQ integration code exists (`src/ingestion/foundry_uploader.py`, `BaseAgent.query_foundry_iq`), but the current pipeline grounds extraction on locally parsed PDF chunks and does not call Foundry IQ at runtime.
-- No automated tests. `pytest` collects nothing.
+- The offline test suite in `tests/` uses a fake HTTP seam (`tests/fakes.py`); no test runs against Neo4j or live Azure endpoints.
+- Claim deduplication is not implemented (`docs/DECISIONS.md` section 1); `tests/test_extractor.py` pins the current behavior.
 - No maximum upload size on `POST /upload`.
 - Thresholds and limits live as constants in each module instead of in configuration.
 

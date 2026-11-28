@@ -2,7 +2,8 @@
 
 Every agent inherits from ``BaseAgent`` which provides:
 - Azure OpenAI client (chat + embeddings)
-- Foundry IQ query wrapper with retry / exponential backoff
+- Optional Foundry IQ query wrapper (see ``foundry_active``)
+- Retry on transport errors, 429 and 5xx only, honoring Retry-After
 - Structured JSON output parsing with Pydantic validation
 - Correlation-aware logging
 """
@@ -15,14 +16,16 @@ import re
 import time
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from typing import Any, TypeVar
 
 import httpx
 from pydantic import BaseModel, ValidationError
 from tenacity import (
     AsyncRetrying,
+    RetryCallState,
     retry,
-    retry_if_exception_type,
+    retry_if_exception,
     stop_after_attempt,
     wait_exponential,
 )
@@ -38,6 +41,8 @@ DEFAULT_TIMEOUT_SECONDS = 120.0
 MAX_RETRIES = 3
 BACKOFF_MIN_SECONDS = 1
 BACKOFF_MAX_SECONDS = 16
+# Upper bound on a server-supplied Retry-After delay.
+RETRY_AFTER_MAX_SECONDS = 60
 
 # Deployment names in this family take max_completion_tokens and reject
 # temperature: gpt-5.x and the o-series (o1, o3, o4-mini, ...).
@@ -50,6 +55,73 @@ _reasoning_warning_logged = False
 def is_reasoning_family(deployment: str) -> bool:
     """Return True for gpt-5.x and o-series deployment names."""
     return bool(_REASONING_FAMILY.match(deployment.strip()))
+
+
+# ---------------------------------------------------------------------------
+# Retry policy
+# ---------------------------------------------------------------------------
+
+def is_retryable(exc: BaseException) -> bool:
+    """Retry transport errors, HTTP 429 and HTTP 5xx. Never other 4xx."""
+    if isinstance(exc, httpx.RequestError):
+        return True
+    if isinstance(exc, httpx.HTTPStatusError):
+        status = exc.response.status_code
+        return status == 429 or status >= 500
+    return False
+
+
+def retry_after_seconds(exc: BaseException | None) -> float | None:
+    """Return the Retry-After delay of an HTTP error, capped, or None.
+
+    Accepts delta-seconds and HTTP-date values; anything else is ignored.
+    """
+    if not isinstance(exc, httpx.HTTPStatusError):
+        return None
+    value = exc.response.headers.get("Retry-After")
+    if not value:
+        return None
+    value = value.strip()
+    try:
+        seconds = float(value)
+    except ValueError:
+        try:
+            when = parsedate_to_datetime(value)
+        except (TypeError, ValueError):
+            return None
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=timezone.utc)
+        seconds = (when - datetime.now(timezone.utc)).total_seconds()
+    return min(max(seconds, 0.0), RETRY_AFTER_MAX_SECONDS)
+
+
+def _retry_wait(retry_state: RetryCallState) -> float:
+    """Honor Retry-After when present, otherwise exponential backoff."""
+    outcome = retry_state.outcome
+    delay = retry_after_seconds(outcome.exception() if outcome else None)
+    if delay is not None:
+        return delay
+    backoff = wait_exponential(
+        multiplier=1, min=BACKOFF_MIN_SECONDS, max=BACKOFF_MAX_SECONDS
+    )
+    return backoff(retry_state)
+
+
+async def _retry_sleep(seconds: float) -> None:
+    """Sleep between attempts. Tests replace this to run without waiting."""
+    await asyncio.sleep(seconds)
+
+
+def _retry_policy() -> dict[str, Any]:
+    """Keyword arguments shared by every tenacity retry in this module."""
+    return {
+        "retry": retry_if_exception(is_retryable),
+        "stop": stop_after_attempt(MAX_RETRIES),
+        "wait": _retry_wait,
+        # Looked up at call time so tests can patch _retry_sleep.
+        "sleep": lambda seconds: _retry_sleep(seconds),
+        "reraise": True,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -111,11 +183,14 @@ class BaseAgent:
             or self._settings.azure_openai_embedding_deployment
             or _required_env("AZURE_OPENAI_EMBEDDING_DEPLOYMENT")
         )
+        # Foundry IQ is optional: missing values never fail construction.
         self._foundry_endpoint = (
-            foundry_iq_endpoint or _required_env("AZURE_FOUNDRY_IQ_ENDPOINT")
+            foundry_iq_endpoint or os.getenv("AZURE_FOUNDRY_IQ_ENDPOINT") or ""
         ).rstrip("/")
-        self._foundry_key = foundry_iq_key or _required_env("AZURE_FOUNDRY_IQ_KEY")
-        self._foundry_kb_id = foundry_iq_kb_id or _required_env("AZURE_FOUNDRY_IQ_KB_ID")
+        self._foundry_key = foundry_iq_key or os.getenv("AZURE_FOUNDRY_IQ_KEY") or ""
+        self._foundry_kb_id = (
+            foundry_iq_kb_id or os.getenv("AZURE_FOUNDRY_IQ_KB_ID") or ""
+        )
 
         self._http_client: httpx.AsyncClient | None = None
 
@@ -123,6 +198,16 @@ class BaseAgent:
             _safe_ledger_call(
                 self._ledger.register_prompt, type(self).__name__, self.SYSTEM_PROMPT
             )
+
+    @property
+    def foundry_active(self) -> bool:
+        """True when RC_FOUNDRY_ENABLED is on and all Foundry IQ values are set."""
+        return bool(
+            self._settings.foundry_enabled
+            and self._foundry_endpoint
+            and self._foundry_key
+            and self._foundry_kb_id
+        )
 
     # ------------------------------------------------------------------
     # Lifecycle
@@ -328,14 +413,7 @@ class BaseAgent:
         paper_id: str | None,
     ) -> dict[str, Any]:
         """Run ``post`` under the retry policy and record every attempt."""
-        retrying = AsyncRetrying(
-            retry=retry_if_exception_type((httpx.RequestError, httpx.HTTPStatusError)),
-            stop=stop_after_attempt(MAX_RETRIES),
-            wait=wait_exponential(
-                multiplier=1, min=BACKOFF_MIN_SECONDS, max=BACKOFF_MAX_SECONDS
-            ),
-            reraise=True,
-        )
+        retrying = AsyncRetrying(**_retry_policy())
         async for attempt in retrying:
             with attempt:
                 started = time.perf_counter()
@@ -365,14 +443,6 @@ class BaseAgent:
     # Foundry IQ - Knowledge Base Query
     # ------------------------------------------------------------------
 
-    @retry(
-        retry=retry_if_exception_type((httpx.RequestError, httpx.HTTPStatusError)),
-        stop=stop_after_attempt(MAX_RETRIES),
-        wait=wait_exponential(
-            multiplier=1, min=BACKOFF_MIN_SECONDS, max=BACKOFF_MAX_SECONDS
-        ),
-        reraise=True,
-    )
     async def query_foundry_iq(
         self,
         query: str,
@@ -382,8 +452,23 @@ class BaseAgent:
     ) -> list[dict[str, Any]]:
         """Query the Foundry IQ knowledge base.
 
-        Optionally filter by paper_id and/or section.
+        Optionally filter by paper_id and/or section. Raises
+        ``FoundryQueryError`` without any HTTP call when Foundry IQ is
+        disabled or not configured.
         """
+        if not self.foundry_active:
+            raise FoundryQueryError("Foundry IQ is disabled or not configured")
+        return await self._query_foundry_iq(query, paper_id, section, top_k)
+
+    @retry(**_retry_policy())
+    async def _query_foundry_iq(
+        self,
+        query: str,
+        paper_id: str | None,
+        section: str | None,
+        top_k: int,
+    ) -> list[dict[str, Any]]:
+        """POST a Foundry IQ query under the retry policy."""
         url = (
             f"{self._foundry_endpoint}"
             f"/knowledge-base/{self._foundry_kb_id}/query"

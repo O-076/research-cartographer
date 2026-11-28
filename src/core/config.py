@@ -82,6 +82,10 @@ class Settings(BaseModel):
     model_gap: str | None = None
     model_report: str | None = None
 
+    # Foundry IQ: active only when enabled and all three AZURE_FOUNDRY_IQ_*
+    # variables are set. Off or unconfigured means no upload and no queries.
+    foundry_enabled: bool = True
+
     # Neo4j: unset means the driver default database.
     neo4j_database: str | None = None
 
