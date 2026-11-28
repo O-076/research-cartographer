@@ -173,8 +173,35 @@ def test_unmatched_top_level_title_maps_by_position(titles, sections):
 
 
 def test_subsection_takes_the_positional_section_of_its_parent():
-    text = "1 Introduction\nx\n2 Widget Presses\n2.1 Clamp Results\ny\n3 Results\n"
+    text = "1 Introduction\nx\n2 Widget Presses\n2.1 Clamp Settings\ny\n3 Results\n"
     assert [h.section for h in detect_headings(text)] == ["intro", "methods", "methods", "results"]
+
+
+def test_results_subsection_overrides_its_parent_and_passes_to_its_children():
+    text = (
+        "1 Introduction\nx\n"
+        "2 Folding Method\nx\n"
+        "2.1 Hinge Results\nx\n"
+        "2.1.1 Press Speed\nx\n"
+        "2.2 Evaluation\nx\n"
+        "2.3 Model Variations\nx\n"
+        "2.4 Resulting Folds\nx\n"
+        "3 Conclusion\nx\n"
+        "A.2 Results\nx\n"
+    )
+    assert _sections(detect_headings(text)) == [
+        ("1 Introduction", "intro"),
+        ("2 Folding Method", "methods"),
+        ("2.1 Hinge Results", "results"),
+        ("2.1.1 Press Speed", "results"),
+        # Other keywords in a subsection title do not override the parent.
+        ("2.2 Evaluation", "methods"),
+        ("2.3 Model Variations", "methods"),
+        # Whole word only.
+        ("2.4 Resulting Folds", "methods"),
+        ("3 Conclusion", "discussion"),
+        ("A.2 Results", "other"),
+    ]
 
 
 def test_font_emphasis_rejects_plain_lines_and_unknown_passes():

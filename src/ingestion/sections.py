@@ -56,6 +56,9 @@ _NUMBERED = re.compile(
 # A line holding only a section number; the title is on the next line.
 _NUMBER_ONLY = re.compile(r"^(?P<num>(?:\d{1,2}|[A-Z])(?:\.\d{1,2}){0,3})\.?$")
 _CAPTION = re.compile(r"^(?:table|figure|fig\.)\s*\d", re.I)
+# A digit-numbered subsection with this word in its own title is results,
+# whatever its parent's section.
+_RESULTS_WORD = re.compile(r"\bresults?\b", re.I)
 
 
 @dataclass(frozen=True, slots=True)
@@ -204,8 +207,10 @@ def _assign_sections(found: list[_Candidate]) -> list[Heading]:
     A top-level title with no keyword match is ``methods`` when it comes after
     the first intro heading and before the first top-level heading whose
     keywords give ``results`` (anywhere after the intro when there is none);
-    otherwise ``other``. A subsection takes its top-level parent's section and
-    letter-numbered headings are ``other``.
+    otherwise ``other``. A subsection takes its parent's section, except that
+    a digit-numbered subsection whose own title has the word "result" or
+    "results" is ``results`` (and so are its subsections). Letter-numbered
+    headings are ``other``.
     """
     keyword = {
         i: _keyword_section(c.title)
@@ -216,7 +221,7 @@ def _assign_sections(found: list[_Candidate]) -> list[Heading]:
     results = next((i for i, s in keyword.items() if s == RESULTS), len(found))
 
     headings: list[Heading] = []
-    top_sections: dict[str, str] = {}
+    numbered_sections: dict[tuple[str, ...], str] = {}
     for i, cand in enumerate(found):
         parts = cand.parts
         number = ".".join(parts) if parts is not None else None
@@ -228,9 +233,17 @@ def _assign_sections(found: list[_Candidate]) -> list[Heading]:
             section = keyword[i] or (
                 METHODS if intro is not None and intro < i < results else OTHER
             )
-            top_sections[parts[0]] = section
+            numbered_sections[parts] = section
         else:
-            section = top_sections[parts[0]]
+            if _RESULTS_WORD.search(cand.title):
+                section = RESULTS
+            else:
+                section = next(
+                    numbered_sections[parts[:k]]
+                    for k in range(len(parts) - 1, 0, -1)
+                    if parts[:k] in numbered_sections
+                )
+            numbered_sections[parts] = section
         headings.append(Heading(cand.offset, cand.text, section, number))
     return headings
 
