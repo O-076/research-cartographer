@@ -3,10 +3,11 @@
 Coordinates the full ingestion pipeline:
 
     parse PDF → upload to Foundry IQ → Extract claims → Classify kinds →
-    write claims and concepts → Compare → Gap Find
+    merge concepts → write claims and concepts → Compare → Gap Find
 
 Claims are written once extraction and classification finish, because the
-kind is stored on each Claim node.
+kind is stored on each Claim node, and concepts once the paper's concepts
+are merged.
 
 Emits delta events at each stage so the frontend receives live updates.
 Tracks per-paper pipeline state:
@@ -25,6 +26,8 @@ from src.agents.claim_classifier import ClaimClassifierAgent, kind_filter
 from src.agents.comparator import ComparatorAgent
 from src.agents.extractor import ExtractorAgent, chunks_to_dicts
 from src.agents.gap_finder import GapFinderAgent
+from src.core.config import get_settings
+from src.graph.concept_merge import merge_concepts
 from src.graph.delta_emitter import DeltaEmitter
 from src.graph.graph_manager import GraphManager
 from src.graph.schema import (
@@ -254,6 +257,20 @@ class CartographerAgent(BaseAgent):
             extracted = [
                 (claim, concepts) for claim, (_, concepts) in zip(classified, extracted)
             ]
+            merge = merge_concepts(extracted, get_settings().concept_merge_threshold)
+            extracted = merge.items
+            logger.info(
+                "Concepts merged",
+                extra={
+                    "paper_id": paper_id,
+                    "concepts_before": merge.concepts_before,
+                    "concepts_after": merge.concepts_after,
+                    "merges": [
+                        f"{' + '.join(name for name, _, _ in g.members)} -> {g.concept.name}"
+                        for g in merge.merged_groups
+                    ],
+                },
+            )
 
             for claim, concepts in extracted:
                 await self._graph.add_claim(claim)

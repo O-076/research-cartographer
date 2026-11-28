@@ -22,6 +22,7 @@ from src.agents.base_agent import (
     LLMTruncatedError,
 )
 from src.core.config import get_settings
+from src.graph.concept_merge import concept_id
 from src.graph.schema import Claim, Concept
 from src.ingestion.quote_match import excerpt, find_quote
 
@@ -257,7 +258,7 @@ class ExtractorAgent(BaseAgent):
                     # Extract and embed Concepts
                     concepts = []
                     for c_name in item.concepts:
-                        c_id = f"concept_{c_name.strip().lower().replace(' ', '_')}"
+                        c_id = concept_id(c_name)
                         try:
                             c_emb = await self.get_embedding(
                                 c_name,

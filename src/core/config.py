@@ -88,6 +88,10 @@ class Settings(BaseModel):
     # Finder use; claims of other kinds are stored but never compared.
     compare_kinds: str = "finding,design_choice"
 
+    # Concept merging (src/graph/concept_merge.py): concepts of one paper
+    # whose embeddings have cosine similarity at or above this value merge.
+    concept_merge_threshold: float = 0.92
+
     # Gap finder (src/agents/gap_finder.py)
     gap_claims_per_call: int = 30
     gap_min_novelty_score: float = 0.0
