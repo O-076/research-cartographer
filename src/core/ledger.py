@@ -182,6 +182,16 @@ class UsageLedger:
             with (self.run_dir / name).open("a", encoding="utf-8") as handle:
                 handle.write(line + "\n")
 
+    def append_jsonl_many(self, name: str, rows: list[dict[str, Any]]) -> None:
+        """Append one JSON line per row to ``runs/<run_id>/<name>`` under one lock."""
+        if not rows:
+            return
+        text = "".join(json.dumps(row) + "\n" for row in rows)
+        with self._lock:
+            self.run_dir.mkdir(parents=True, exist_ok=True)
+            with (self.run_dir / name).open("a", encoding="utf-8") as handle:
+                handle.write(text)
+
     def manifest(self) -> dict[str, Any]:
         return {
             "run_id": self.run_id,

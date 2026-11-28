@@ -49,8 +49,7 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from scripts import dev_common  # noqa: E402
 from src.agents.base_agent import BudgetExceededError  # noqa: E402
-from src.agents.comparator import BAD_PAIR as BAD_PAIR_NUMBER  # noqa: E402
-from src.agents.comparator import DUPLICATE as DUPLICATE_ROW  # noqa: E402
+from src.agents.pair_outcomes import KEPT_LABEL, fold_events  # noqa: E402
 from src.core.config import CLAIM_KINDS, get_settings  # noqa: E402
 from src.core.log_format import configure_logging  # noqa: E402
 from src.graph.schema import Claim  # noqa: E402
@@ -71,15 +70,6 @@ CSV_FIELDS = (
     "item", "stratum", "gold", "prediction", "direction", "strength", "reason",
     "raw_relation", "raw_direction", "raw_strength", "dropped_at", "drop_reason",
 )
-# dropped_at values; an empty value means the edge was kept.
-OMITTED = "omitted"
-MODEL_NONE = "model_none"
-VALIDATION = "validation"
-STRENGTH_FILTER = "strength_filter"
-CONTRADICTION_CHECK = "contradiction_check"
-BATCH_FAILED = "batch_failed"
-NOT_SENT = "not_sent"
-KEPT_LABEL = "kept"
 
 
 @dataclass(frozen=True, slots=True)
@@ -157,104 +147,21 @@ async def predict(
     return {item["item"]: found.get(item["item"], Prediction(NONE)) for item in items}
 
 
-def _raw(value: Any) -> str:
-    """A raw reply value as returned: strings as is, anything else as JSON."""
-    return value if isinstance(value, str) else json.dumps(value)
-
-
-def _check_reason(check: dict[str, Any]) -> str:
-    if check.get("skipped"):
-        return "skipped: spend cap reached"
-    if check.get("error"):
-        return f"check failed: {check['error']}"
-    return (
-        f"same_scope={json.dumps(check.get('same_scope'))} "
-        f"conflict={json.dumps(check.get('conflict'))}: {check.get('reason', '')}"
-    )
-
-
 def fold_trace(
     items: list[dict[str, Any]], events: list[dict[str, Any]]
 ) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]]]:
     """Fold Comparator stage events into one record per item.
 
-    Returns (records by item, rejected rows). A record holds the batch, every
-    reply row matched to the pair, the strength and check stages, the raw
-    relation, direction and strength of the shown row (the accepted row if
-    any, else the first matched row), ``dropped_at`` and ``drop_reason``.
-    Rejected rows are reply rows that match no pair, plus repeat rows for a
-    pair, each with the batch number and the row exactly as returned.
+    Returns (records by item, rejected rows); see
+    ``src.agents.pair_outcomes.fold_events``, which this wraps with the item
+    name as the key.
     """
     by_pair = {(f"{i['item']}:a", f"{i['item']}:b"): i["item"] for i in items}
-    records: dict[str, dict[str, Any]] = {
-        i["item"]: {"item": i["item"], "batch": None, "batch_status": None, "rows": [],
-                    "strength": None, "check": None}
-        for i in items
-    }
-    rejected_rows: list[dict[str, Any]] = []
-    for event in events:
-        kind, batch = event["event"], event["batch"]
-        if kind == "batch":
-            for pair in event["pairs"]:
-                record = records[by_pair[tuple(pair)]]
-                record["batch"], record["batch_status"] = batch, event["status"]
-                if event.get("error"):
-                    record["batch_error"] = event["error"]
-            continue
-        pair = event.get("pair")
-        if kind == "row" and pair is None and event["status"] == "none":
-            continue  # a NONE row is model_none, never a rejected row
-        if kind == "row" and pair is None:
-            reason = event["reason"] or BAD_PAIR_NUMBER
-            rejected_rows.append({"batch": batch, "row": event["row"], "reason": reason})
-            continue
-        record = records[by_pair[tuple(pair)]]
-        if kind == "row":
-            row = {"row": event["row"], "status": event["status"], "reason": event["reason"]}
-            record["rows"].append(row)
-            if event["reason"] == DUPLICATE_ROW:
-                rejected_rows.append({
-                    "batch": batch, "row": event["row"], "reason": DUPLICATE_ROW,
-                    "pair_number": event["row"][0],
-                })
-        elif kind in ("strength", "check"):
-            record[kind] = {k: v for k, v in event.items() if k not in ("event", "batch", "pair")}
-
-    for record in records.values():
-        _decide(record)
-    return records, rejected_rows
-
-
-def _decide(record: dict[str, Any]) -> None:
-    """Set the raw columns, ``dropped_at`` and ``drop_reason`` of one record."""
-    rows = record["rows"]
-    accepted = [r for r in rows if r["status"] == "accepted"]
-    shown = accepted[0] if accepted else (rows[0] if rows else None)
-    raw = shown["row"] if shown else None
-    for key, index in (("raw_relation", 1), ("raw_direction", 2), ("raw_strength", 3)):
-        # Short NONE rows may lack the later fields.
-        has_field = isinstance(raw, list) and len(raw) > index
-        record[key] = _raw(raw[index]) if has_field else ""
-    strength, check = record["strength"], record["check"]
-    if record["batch_status"] is None:
-        dropped, reason = NOT_SENT, "batch not sent"
-    elif record["batch_status"] != "ok":
-        dropped = BATCH_FAILED
-        reason = f"{record['batch_status']}: {record.get('batch_error', '')}".rstrip(": ")
-    elif shown is None:
-        dropped, reason = OMITTED, "pair not listed in the reply"
-    elif shown["status"] == "none":
-        dropped, reason = MODEL_NONE, "row labelled NONE"
-    elif shown["status"] == "rejected":
-        dropped, reason = VALIDATION, shown["reason"]
-    elif strength is not None and not strength["passed"]:
-        dropped = STRENGTH_FILTER
-        reason = f"strength {strength['strength']} < threshold {strength['threshold']}"
-    elif check is not None and not check["keep"]:
-        dropped, reason = CONTRADICTION_CHECK, _check_reason(check)
-    else:
-        dropped, reason = "", ""
-    record["dropped_at"], record["drop_reason"] = dropped, reason
+    records, rejected_rows = fold_events(list(by_pair), events)
+    return (
+        {by_pair[pair]: {"item": by_pair[pair], **record} for pair, record in records.items()},
+        rejected_rows,
+    )
 
 
 def dropped_counts(records: dict[str, dict[str, Any]]) -> dict[str, int]:

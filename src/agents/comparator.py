@@ -33,6 +33,21 @@ from src.agents.base_agent import (
     _safe_ledger_call,
     _strip_markdown_fences,
 )
+from src.agents.pair_outcomes import (
+    BAD_DIRECTION,
+    BAD_PAIR,
+    BAD_RELATION,
+    BAD_STRENGTH,
+    DUPLICATE,
+    KEPT_LABEL,
+    OTHER,
+    ROW_ACCEPTED,
+    ROW_NONE,
+    ROW_REJECTED,
+    compared_outcome,
+    fold_events,
+    reply_fields,
+)
 from src.core.config import get_settings
 from src.graph.graph_manager import GraphManager
 from src.graph.schema import Claim, Edge
@@ -45,6 +60,11 @@ Pair = tuple[Claim, Claim, float]
 
 RELATIONS: tuple[str, ...] = ("SUPPORTS", "CONTRADICTS", "REPLICATES", "EXTENDS", "REFINES")
 DROPPED_CONTRADICTIONS_FILE = "dropped_contradictions.jsonl"
+# One line per pair sent (or selected and then stopped by the spend cap), and
+# one per pair above the similarity threshold that selection cut.
+COMPARED_PAIRS_FILE = "compared_pairs.jsonl"
+CANDIDATES_CUT_FILE = "candidates_cut.jsonl"
+CUT_TOP_K, CUT_CALL_CAP = "top_k", "call_cap"
 # Why a contradiction was dropped: the check said no, the check call or
 # parse failed, or the spend cap stopped the check before it was sent.
 DROP_CHECK, DROP_CHECK_FAILED, DROP_BUDGET_SKIPPED = "check", "check_failed", "budget_skipped"
@@ -153,10 +173,8 @@ def _norm_bool(value: Any) -> Any:
     return value
 
 
-# Row statuses and rejection reasons of classify_rows.
-ROW_ACCEPTED, ROW_NONE, ROW_REJECTED = "accepted", "none", "rejected"
-BAD_PAIR, BAD_RELATION, BAD_DIRECTION = "bad pair number", "bad relation", "bad direction"
-BAD_STRENGTH, DUPLICATE, OTHER = "bad strength", "duplicate", "other"
+# Row statuses and rejection reasons of classify_rows live in
+# src/agents/pair_outcomes.py and are imported above.
 
 
 @dataclass(frozen=True, slots=True)
@@ -343,6 +361,11 @@ class ComparatorAgent(BaseAgent):
         self.last_stats: dict[str, int] = {}
         self._checks: dict[str, list[int]] = {}
         self._trace: Callable[[dict[str, Any]], None] | None = None
+        # Stage events per batch number, folded into compared_pairs.jsonl
+        # when the batch finishes.
+        self._batch_events: dict[int, list[dict[str, Any]]] = {}
+        # False on the compare_pairs path, where pairs carry no similarity.
+        self._cosine_known = True
 
     async def run_for_paper(
         self,
@@ -391,6 +414,8 @@ class ComparatorAgent(BaseAgent):
         self.last_stats = {}
         self._checks = {}
         self._trace = None
+        self._batch_events = {}
+        self._cosine_known = True
 
         if not new_claims or not existing_claims:
             logger.info("Nothing to compare, skipping")
@@ -422,6 +447,8 @@ class ComparatorAgent(BaseAgent):
         self.last_stats = {}
         self._checks = {}
         self._trace = trace
+        self._batch_events = {}
+        self._cosine_known = False
         triples = [(a, b, 0.0) for a, b in pairs]
         batches = batch_by_paper_pair(triples, get_settings().comparator_pairs_per_call)
         async for edge in self._compare_batches(batches, titles):
@@ -441,12 +468,15 @@ class ComparatorAgent(BaseAgent):
         parse_failed), ``row`` (raw row as returned, pair as a claim-id tuple
         or None, status, reason), ``strength`` (pair, strength, threshold,
         passed) and ``check`` (pair, same_scope, conflict, reason, keep,
-        skipped). A failing callback is logged and ignored.
+        skipped). A failing callback is logged and ignored. Every event is
+        also kept per batch for ``compared_pairs.jsonl``.
         """
+        record = {"event": event, "batch": batch_index, **fields}
+        self._batch_events.setdefault(batch_index, []).append(record)
         if self._trace is None:
             return
         try:
-            self._trace({"event": event, "batch": batch_index, **fields})
+            self._trace(dict(record))
         except Exception as exc:
             logger.warning("Trace callback failed", extra={"error": str(exc)})
 
@@ -460,7 +490,14 @@ class ComparatorAgent(BaseAgent):
             index: int, batch: list[Pair],
         ) -> tuple[list[Edge], BudgetExceededError | None]:
             async with sem:
-                return await self._process_batch(batch, titles, index)
+                result: tuple[list[Edge], BudgetExceededError | None] | None = None
+                try:
+                    result = await self._process_batch(batch, titles, index)
+                    return result
+                finally:
+                    # Also after a spend-cap stop before sending: those
+                    # pairs are logged as budget_skipped.
+                    self._log_compared(index, batch, titles, result[0] if result else [])
 
         tasks = [process_batch_with_sem(i, batch) for i, batch in enumerate(batches, 1)]
         budget_error: BudgetExceededError | None = None
@@ -523,6 +560,57 @@ class ComparatorAgent(BaseAgent):
                 "conflict": None,
                 "error": str(exc),
             }
+
+    def _log_compared(
+        self, batch_index: int, batch: list[Pair], titles: dict[str, str], edges: list[Edge]
+    ) -> None:
+        """Append one line per pair of a finished batch to compared_pairs.jsonl.
+
+        The outcome is the edge type when an edge was kept, else the stage
+        that dropped it (``pair_outcomes.compared_outcome``). Only observes:
+        edges and request bodies do not change.
+        """
+        events = self._batch_events.pop(batch_index, [])
+        ids = [(pair[0].id, pair[1].id) for pair in batch]
+        try:
+            records, _ = fold_events(ids, events)
+        except Exception as exc:  # a logging failure never stops the comparison
+            logger.warning("Compared pairs not logged", extra={"error": str(exc)})
+            return
+        by_key = {frozenset((e.source_claim_id, e.target_claim_id)): e for e in edges}
+        timestamp = datetime.now(timezone.utc).isoformat()
+        rows: list[dict[str, Any]] = []
+        for (claim_a, claim_b, sim), pair_ids in zip(batch, ids):
+            record = records[pair_ids]
+            edge = by_key.get(frozenset(pair_ids))
+            strength, direction, reason = reply_fields(record)
+            outcome = compared_outcome(record)
+            if outcome is None:
+                outcome = edge.type if edge else KEPT_LABEL
+            if edge is not None:
+                strength, reason = edge.strength, edge.reasoning
+                direction = "ab" if edge.source_claim_id == claim_a.id else "ba"
+            rows.append({
+                "timestamp": timestamp,
+                "batch": batch_index,
+                "outcome": outcome,
+                "claim_a_id": claim_a.id,
+                "claim_b_id": claim_b.id,
+                "paper_a_id": claim_a.paper_id,
+                "paper_b_id": claim_b.paper_id,
+                "paper_a_title": titles.get(claim_a.paper_id) or UNTITLED,
+                "paper_b_title": titles.get(claim_b.paper_id) or UNTITLED,
+                "claim_a_text": claim_a.text,
+                "claim_b_text": claim_b.text,
+                "claim_a_kind": claim_a.kind,
+                "claim_b_kind": claim_b.kind,
+                "cosine": sim if self._cosine_known else None,
+                "strength": strength,
+                "direction": direction,
+                "reason": reason,
+                "detail": record["drop_reason"],
+            })
+        _safe_ledger_call(self._ledger.append_jsonl_many, COMPARED_PAIRS_FILE, rows)
 
     def _record_dropped(
         self,
@@ -775,6 +863,7 @@ class ComparatorAgent(BaseAgent):
                 extra={"pairs_cut": cut, "max_calls": settings.comparator_max_calls},
             )
 
+        self._log_cut(above, selected, kept)
         batches = batch_by_paper_pair(selected[:kept], per_call)
         self._count("pairs_selected", kept)
         self._count("pairs_cut", cut)
@@ -791,6 +880,37 @@ class ComparatorAgent(BaseAgent):
             },
         )
         return batches
+
+    def _log_cut(self, above: list[Pair], selected: list[Pair], kept: int) -> None:
+        """Append the pairs above the threshold that selection cut to candidates_cut.jsonl.
+
+        Pairs are compared unordered: a pair that one claim's top-k cut but
+        the other claim's top-k selected is not cut and is never written.
+        The reason is ``call_cap`` when the pair was selected and then cut by
+        ``comparator_max_calls``, else ``top_k``. Self pairs are skipped and
+        each unordered pair is written once.
+        """
+        sent = {frozenset((p[0].id, p[1].id)) for p in selected[:kept]}
+        capped = {frozenset((p[0].id, p[1].id)) for p in selected[kept:]}
+        written: set[frozenset[str]] = set()
+        timestamp = datetime.now(timezone.utc).isoformat()
+        rows: list[dict[str, Any]] = []
+        for new_c, old_c, sim in above:
+            key = frozenset((new_c.id, old_c.id))
+            if new_c.id == old_c.id or key in sent or key in written:
+                continue
+            written.add(key)
+            rows.append({
+                "timestamp": timestamp,
+                "claim_a_id": new_c.id,
+                "claim_b_id": old_c.id,
+                "paper_a_id": new_c.paper_id,
+                "paper_b_id": old_c.paper_id,
+                "cosine": sim,
+                "reason": CUT_CALL_CAP if key in capped else CUT_TOP_K,
+            })
+        if rows:
+            _safe_ledger_call(self._ledger.append_jsonl_many, CANDIDATES_CUT_FILE, rows)
 
 
 def _pair_order(pair: Pair) -> tuple[float, str, str]:
