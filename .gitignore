@@ -38,7 +38,6 @@ share/python-wheels/
 MANIFEST
 pip-wheel-metadata/
 .ipynb_checkpoints
-*.ipynb
 
 # Virtual environments
 venv*/
@@ -133,5 +132,16 @@ local.settings.json
 # ============================================================
 # Docker
 # ============================================================
-.dockerignore
 docker-compose.override.yml
+
+# ============================================================
+# Local agent files, tool caches, generated output
+# ============================================================
+.claude/settings.local.json
+CLAUDE.local.md
+runs/
+.ruff_cache/
+*.docx
+
+# Local-only scratch and debug scripts
+scratch/
