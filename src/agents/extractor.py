@@ -15,6 +15,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from src.agents.base_agent import BaseAgent, LLMResponseError
+from src.core.config import get_settings
 from src.graph.schema import Claim, Concept
 
 logger = logging.getLogger(__name__)
@@ -57,8 +58,7 @@ _SECTION_QUERIES: list[tuple[str, str | None]] = [
 # Fallback: broad query without a section filter
 _BROAD_QUERY = "Extract all factual claims, findings, methods, assumptions, and limitations"
 
-# Maximum chunks to process per LLM call to stay within token limits
-_MAX_CHUNKS_PER_CALL = 6
+# Chunks per LLM call live in src/core/config.py (Settings.extractor_chunks_per_call).
 
 
 # ---------------------------------------------------------------------------
@@ -103,6 +103,7 @@ class ExtractorAgent(BaseAgent):
     """Agent 1 - Extract structured claims from a paper's Foundry IQ chunks."""
 
     SYSTEM_PROMPT = _SYSTEM_PROMPT
+    ROLE = "extractor"
 
     async def run(
         self,
@@ -135,8 +136,9 @@ class ExtractorAgent(BaseAgent):
         )
 
         # 2. Batch chunks and call the LLM
-        for batch_start in range(0, len(all_chunks), _MAX_CHUNKS_PER_CALL):
-            batch = all_chunks[batch_start : batch_start + _MAX_CHUNKS_PER_CALL]
+        chunks_per_call = get_settings().extractor_chunks_per_call
+        for batch_start in range(0, len(all_chunks), chunks_per_call):
+            batch = all_chunks[batch_start : batch_start + chunks_per_call]
             combined_text = self._format_chunks(batch)
 
             try:

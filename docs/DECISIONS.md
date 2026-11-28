@@ -19,10 +19,10 @@ Hard technical problems in this project and how the code handles them. Values qu
 **Problem:** Comparing every claim with every other claim is quadratic and too expensive for per-pair LLM calls.
 
 **Decision** (`src/agents/comparator.py`):
-- Embedding pre-filter: only pairs with cosine similarity above `SIMILARITY_THRESHOLD` (0.35) reach the LLM.
-- Surviving pairs are batched, `_MAX_PAIRS_PER_CALL` (10) per prompt.
-- Total LLM calls are capped by `_MAX_LLM_CALLS` (500); concurrency is limited by an `asyncio.Semaphore`.
-- Edges weaker than `_MIN_EDGE_STRENGTH` are dropped.
+- Embedding pre-filter: only pairs with cosine similarity above `Settings.comparator_similarity_threshold` (0.35) reach the LLM.
+- Surviving pairs are batched, `Settings.comparator_pairs_per_call` (10) per prompt.
+- Total LLM calls are capped by `Settings.comparator_max_calls` (500); concurrency is limited by an `asyncio.Semaphore` of `Settings.comparator_concurrency` (15).
+- Edges weaker than `Settings.comparator_min_edge_strength` (0.15) are dropped.
 
 ---
 

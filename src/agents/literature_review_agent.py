@@ -53,6 +53,7 @@ class LiteratureReviewAgent(BaseAgent):
     """Generates a full APA-format literature review from corpus graph data."""
 
     SYSTEM_PROMPT = _SYSTEM_PROMPT
+    ROLE = "report"
 
     async def generate(self, review_data: dict[str, Any]) -> dict[str, Any]:
         """Generate the literature review.

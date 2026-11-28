@@ -34,6 +34,7 @@ src/api/         main.py (app + lifespan), models.py (all Pydantic models),
                  limiter.py, routes/graph.py (GET/POST/WS), routes/upload.py
 src/graph/       graph_manager.py (all Cypher), schema.py, delta_emitter.py
 src/ingestion/   pdf_parser.py, foundry_uploader.py
+src/core/        config.py (frozen Settings: thresholds, limits, API versions, deployments)
 src/frontend/    index.html, graph.js (single IIFE), styles.css
 docs/            ARCHITECTURE, DECISIONS, CONVENTIONS, ROADMAP
 scratch/         local-only debug scripts (gitignored)
@@ -48,7 +49,7 @@ scratch/         local-only debug scripts (gitignored)
 - LLM calls go through `BaseAgent.chat_completion()`; embeddings through `BaseAgent.get_embedding()`.
 - In `graph.js`, D3 replaces edge `source`/`target` strings with objects; resolve IDs with
   `typeof e.source === "object" ? e.source.id : e.source`.
-- Thresholds and limits are module constants (for example `SIMILARITY_THRESHOLD` in `comparator.py`).
+- Thresholds, limits and API versions live in `Settings` (`src/core/config.py`); read them with `get_settings()` at call time.
 - Do not refactor working code or restructure the pipeline without a stated reason.
 - Full style guide: `docs/CONVENTIONS.md`.
 

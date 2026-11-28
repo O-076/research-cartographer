@@ -6,6 +6,8 @@ import logging
 import re
 from dataclasses import dataclass
 
+from src.core.config import get_settings
+
 logger = logging.getLogger(__name__)
 
 try:
@@ -15,8 +17,6 @@ except ImportError as exc:
     fitz = None
 import pdfplumber
 
-DEFAULT_MAX_CHUNK_TOKENS = 500
-DEFAULT_CHUNK_OVERLAP_TOKENS = 50
 MIN_EXTRACTED_TEXT_CHARS = 100
 UNKNOWN_SECTION = "unknown"
 
@@ -90,8 +90,8 @@ class _SectionTokens:
 async def parse_pdf(
     pdf_bytes: bytes,
     paper_id: str,
-    max_tokens: int = DEFAULT_MAX_CHUNK_TOKENS,
-    overlap_tokens: int = DEFAULT_CHUNK_OVERLAP_TOKENS,
+    max_tokens: int | None = None,
+    overlap_tokens: int | None = None,
 ) -> list[PaperChunk]:
     """Parse PDF bytes without blocking the event loop."""
     return await asyncio.to_thread(
@@ -106,10 +106,19 @@ async def parse_pdf(
 def parse_pdf_bytes(
     pdf_bytes: bytes,
     paper_id: str,
-    max_tokens: int = DEFAULT_MAX_CHUNK_TOKENS,
-    overlap_tokens: int = DEFAULT_CHUNK_OVERLAP_TOKENS,
+    max_tokens: int | None = None,
+    overlap_tokens: int | None = None,
 ) -> list[PaperChunk]:
-    """Parse PDF bytes into section-aware chunks."""
+    """Parse PDF bytes into section-aware chunks.
+
+    ``max_tokens`` and ``overlap_tokens`` default to
+    ``Settings.chunk_size_tokens`` and ``Settings.chunk_overlap_tokens``.
+    """
+    settings = get_settings()
+    if max_tokens is None:
+        max_tokens = settings.chunk_size_tokens
+    if overlap_tokens is None:
+        overlap_tokens = settings.chunk_overlap_tokens
     if not pdf_bytes:
         raise PDFParsingError("PDF bytes are empty.")
 

@@ -10,11 +10,11 @@ import logging
 from typing import Any
 
 from src.agents.base_agent import BaseAgent, LLMResponseError
+from src.core.config import get_settings
 
 logger = logging.getLogger(__name__)
 
-_SIMILARITY_THRESHOLD = 0.40
-_MAX_CANDIDATES = 15
+# Threshold and top-k live in src/core/config.py (Settings.verifier_*).
 
 _SYSTEM_PROMPT = """\
 You are a scientific fact-checker. Given a statement and a list of claims from research papers,
@@ -40,6 +40,7 @@ class ClaimVerifierAgent(BaseAgent):
     """Single-batch agent that verifies a statement against corpus claims."""
 
     SYSTEM_PROMPT = _SYSTEM_PROMPT
+    ROLE = "verifier"
 
     async def verify(
         self,
@@ -70,6 +71,7 @@ class ClaimVerifierAgent(BaseAgent):
             return empty
 
         # 2. Cosine similarity pre-filter - reuse BaseAgent.cosine_similarity()
+        settings = get_settings()
         candidates: list[tuple[dict[str, Any], float]] = []
         for claim in claims:
             emb = claim.get("embedding")
@@ -79,15 +81,15 @@ class ClaimVerifierAgent(BaseAgent):
                 score = self.cosine_similarity(stmt_embedding, emb)
             except Exception:
                 continue
-            if score >= _SIMILARITY_THRESHOLD:
+            if score >= settings.verifier_similarity_threshold:
                 candidates.append((claim, score))
 
         if not candidates:
             return empty
 
-        # Sort descending, cap at MAX_CANDIDATES
+        # Sort descending, cap at verifier_top_k
         candidates.sort(key=lambda x: -x[1])
-        candidates = candidates[:_MAX_CANDIDATES]
+        candidates = candidates[: settings.verifier_top_k]
 
         # 3. Single batched LLM call
         return await self._classify_batch(statement, candidates)

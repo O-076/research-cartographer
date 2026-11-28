@@ -1,0 +1,135 @@
+"""Central configuration for Research Cartographer.
+
+One frozen ``Settings`` object holds every threshold, limit, API version and
+deployment name the code uses. Each field defaults to the value that was
+hard-coded before this module existed.
+
+Every field can be overridden by an environment variable named ``RC_`` plus
+the upper-case field name (for example ``RC_COMPARATOR_SIMILARITY_THRESHOLD``).
+A few fields also accept a legacy variable name, listed in ``_LEGACY_ENV``;
+the ``RC_`` name wins when both are set.
+
+Read settings through ``get_settings()`` at call time, never at import time:
+``src/api/main.py`` loads ``.env`` inside the app lifespan, after imports.
+"""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Mapping
+from functools import lru_cache
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, field_validator
+
+ENV_PREFIX = "RC_"
+
+# Agent roles that map to a per-role chat deployment.
+ROLES: tuple[str, ...] = ("extractor", "comparator", "verifier", "gap", "report")
+
+# Fields that also read a variable without the RC_ prefix.
+_LEGACY_ENV: dict[str, str] = {
+    "azure_openai_endpoint": "AZURE_OPENAI_ENDPOINT",
+    "azure_openai_deployment": "AZURE_OPENAI_DEPLOYMENT",
+    "azure_openai_embedding_deployment": "AZURE_OPENAI_EMBEDDING_DEPLOYMENT",
+    "neo4j_database": "NEO4J_DATABASE",
+}
+
+# Fields left out of the run manifest.
+_MANIFEST_EXCLUDE: frozenset[str] = frozenset({"azure_openai_endpoint"})
+
+
+class Settings(BaseModel):
+    """Immutable application settings."""
+
+    # protected_namespaces=() allows the model_<role> field names.
+    model_config = ConfigDict(frozen=True, extra="forbid", protected_namespaces=())
+
+    # Comparator (src/agents/comparator.py)
+    comparator_similarity_threshold: float = 0.35
+    comparator_pairs_per_call: int = 10
+    comparator_max_calls: int = 500
+    comparator_min_edge_strength: float = 0.15
+    comparator_concurrency: int = 15
+
+    # Claim verifier (src/agents/claim_verifier.py)
+    verifier_similarity_threshold: float = 0.40
+    verifier_top_k: int = 15
+
+    # Extractor (src/agents/extractor.py)
+    extractor_chunks_per_call: int = 6
+
+    # Gap finder (src/agents/gap_finder.py)
+    gap_claims_per_call: int = 30
+    gap_min_novelty_score: float = 0.0
+
+    # PDF chunking (src/ingestion/pdf_parser.py)
+    chunk_size_tokens: int = 500
+    chunk_overlap_tokens: int = 50
+
+    # Azure OpenAI
+    azure_openai_endpoint: str | None = None
+    azure_openai_deployment: str | None = None
+    azure_openai_embedding_deployment: str | None = None
+    chat_api_version: str = "2024-12-01-preview"
+    embeddings_api_version: str = "2024-06-01"
+    reasoning_effort: str | None = None
+
+    # Per-role chat deployments; each falls back to azure_openai_deployment.
+    model_extractor: str | None = None
+    model_comparator: str | None = None
+    model_verifier: str | None = None
+    model_gap: str | None = None
+    model_report: str | None = None
+
+    # Neo4j: unset means the driver default database.
+    neo4j_database: str | None = None
+
+    # Run ledger
+    run_label: str | None = None
+    runs_dir: str = "runs"
+
+    @field_validator("azure_openai_endpoint")
+    @classmethod
+    def _strip_trailing_slash(cls, value: str | None) -> str | None:
+        return value.rstrip("/") if value else value
+
+    @classmethod
+    def from_env(cls, environ: Mapping[str, str] | None = None) -> Settings:
+        """Build settings from ``RC_`` variables plus the legacy names."""
+        env = os.environ if environ is None else environ
+        values: dict[str, Any] = {}
+        for name in cls.model_fields:
+            for key in (ENV_PREFIX + name.upper(), _LEGACY_ENV.get(name)):
+                if key and env.get(key, "") != "":
+                    values[name] = env[key]
+                    break
+        return cls.model_validate(values)
+
+    def deployment_for(self, role: str) -> str:
+        """Return the chat deployment for an agent role."""
+        if role and role not in ROLES:
+            raise ValueError(f"Unknown agent role: {role}")
+        deployment = (getattr(self, f"model_{role}") if role else None) or (
+            self.azure_openai_deployment
+        )
+        if not deployment:
+            raise RuntimeError(
+                "Missing required environment variable: AZURE_OPENAI_DEPLOYMENT"
+            )
+        return deployment
+
+    def manifest(self) -> dict[str, Any]:
+        """Return a plain dict of non-secret settings for the run manifest."""
+        data = self.model_dump(exclude=set(_MANIFEST_EXCLUDE))
+        data["resolved_deployments"] = {
+            role: getattr(self, f"model_{role}") or self.azure_openai_deployment
+            for role in ROLES
+        }
+        return data
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    """Return the process-wide settings, read from the environment once."""
+    return Settings.from_env()

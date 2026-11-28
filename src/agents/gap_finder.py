@@ -17,6 +17,7 @@ import httpx
 from pydantic import BaseModel, Field
 
 from src.agents.base_agent import BaseAgent, LLMResponseError
+from src.core.config import get_settings
 from src.graph.schema import Claim, OpenQuestion, QuestionStatus
 
 logger = logging.getLogger(__name__)
@@ -25,11 +26,7 @@ logger = logging.getLogger(__name__)
 # Configuration
 # ---------------------------------------------------------------------------
 
-# Maximum number of claims to include in a single LLM prompt
-_MAX_CLAIMS_PER_CALL: int = 30
-
-# Minimum novelty score to emit a question (post-mock-scoring)
-_MIN_NOVELTY_SCORE: float = 0.0
+# Claims per call and minimum novelty live in src/core/config.py (Settings.gap_*).
 
 # ---------------------------------------------------------------------------
 # Pydantic models for LLM output parsing
@@ -87,6 +84,7 @@ class GapFinderAgent(BaseAgent):
     """Agent 3 - Discover open research questions from the claim graph."""
 
     SYSTEM_PROMPT = _SYSTEM_PROMPT
+    ROLE = "gap"
 
     async def run(
         self,
@@ -146,7 +144,7 @@ class GapFinderAgent(BaseAgent):
                     continue
 
                 novelty, web_evidence = await self._compute_novelty_score(gap.question)
-                if novelty < _MIN_NOVELTY_SCORE:
+                if novelty < get_settings().gap_min_novelty_score:
                     continue
 
                 question = OpenQuestion(
@@ -162,8 +160,9 @@ class GapFinderAgent(BaseAgent):
 
         import asyncio
         tasks = []
-        for batch_start in range(0, len(all_claims), _MAX_CLAIMS_PER_CALL):
-            batch = all_claims[batch_start : batch_start + _MAX_CLAIMS_PER_CALL]
+        claims_per_call = get_settings().gap_claims_per_call
+        for batch_start in range(0, len(all_claims), claims_per_call):
+            batch = all_claims[batch_start : batch_start + claims_per_call]
             tasks.append(process_batch(batch))
 
         for coro in asyncio.as_completed(tasks):

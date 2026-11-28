@@ -9,7 +9,9 @@ import uuid
 import os
 from typing import Any
 
-from neo4j import AsyncGraphDatabase, AsyncDriver
+from neo4j import AsyncDriver, AsyncGraphDatabase, AsyncSession
+
+from src.core.config import get_settings
 
 from src.graph.schema import (
     ALL_NEO4J_DDL,
@@ -45,10 +47,21 @@ class GraphManager:
         await gm.close()
     """
 
-    def __init__(self, uri: str, username: str, password: str) -> None:
+    def __init__(
+        self, uri: str, username: str, password: str, database: str | None = None
+    ) -> None:
         self._driver: AsyncDriver = AsyncGraphDatabase.driver(
             uri, auth=(username, password)
         )
+        # None means the driver default database. New Aura instances name the
+        # database after the instance id, so set NEO4J_DATABASE for those.
+        self._database = database
+
+    def _session(self) -> AsyncSession:
+        """Open a session on the configured database (driver default when unset)."""
+        if self._database:
+            return self._driver.session(database=self._database)
+        return self._driver.session()
 
     @classmethod
     def from_env(cls) -> "GraphManager":
@@ -56,7 +69,12 @@ class GraphManager:
         uri = _required_env("NEO4J_URI")
         username = _required_env("NEO4J_USERNAME")
         password = _required_env("NEO4J_PASSWORD")
-        return cls(uri=uri, username=username, password=password)
+        return cls(
+            uri=uri,
+            username=username,
+            password=password,
+            database=get_settings().neo4j_database,
+        )
 
     async def close(self) -> None:
         """Close the Neo4j driver."""
@@ -68,7 +86,7 @@ class GraphManager:
 
     async def initialize(self) -> None:
         """Run all constraint and index DDL statements."""
-        async with self._driver.session() as session:
+        async with self._session() as session:
             for ddl in ALL_NEO4J_DDL:
                 await session.run(ddl)
         logger.info("Neo4j schema initialized", extra={"ddl_count": len(ALL_NEO4J_DDL)})
@@ -114,7 +132,7 @@ class GraphManager:
     async def get_paper(self, paper_id: str) -> dict[str, Any] | None:
         """Fetch a single Paper node by id."""
         query = "MATCH (p:Paper {id: $id}) RETURN p"
-        async with self._driver.session() as session:
+        async with self._session() as session:
             result = await session.run(query, {"id": paper_id})
             record = await result.single()
             return dict(record["p"]) if record else None
@@ -183,7 +201,7 @@ class GraphManager:
                c.embedding AS embedding,
                p.title     AS paper_title
         """
-        async with self._driver.session() as session:
+        async with self._session() as session:
             result = await session.run(query, {})
             return [dict(r) async for r in result]
 
@@ -236,7 +254,7 @@ class GraphManager:
         LIMIT 8
         """
 
-        async with self._driver.session() as session:
+        async with self._session() as session:
             papers_r = await session.run(papers_query, {})
             papers = [dict(r) async for r in papers_r]
 
@@ -284,7 +302,7 @@ class GraphManager:
         ORDER BY path_length ASC
         LIMIT 1
         """
-        async with self._driver.session() as session:
+        async with self._session() as session:
             result = await session.run(query, {"from_id": from_id, "to_id": to_id})
             record = await result.single()
             if not record:
@@ -323,7 +341,7 @@ class GraphManager:
         RETURN r._created AS created
         """
         props = edge_to_props(edge)
-        async with self._driver.session() as session:
+        async with self._session() as session:
             result = await session.run(
                 query,
                 {
@@ -390,7 +408,7 @@ class GraphManager:
             p2.authors     AS tgt_paper_authors,
             p2.year        AS tgt_paper_year
         """
-        async with self._driver.session() as session:
+        async with self._session() as session:
             result = await session.run(query, {"edge_id": edge_id})
             record = await result.single()
             if not record:
@@ -471,7 +489,7 @@ class GraphManager:
                coalesce(op.title, 'Unknown paper') AS other_paper_title,
                'incoming' AS direction
         """
-        async with self._driver.session() as session:
+        async with self._session() as session:
             claim_result = await session.run(claim_query, {"claim_id": claim_id})
             claim_record = await claim_result.single()
             if not claim_record:
@@ -529,7 +547,7 @@ class GraphManager:
         MATCH (other:Claim)-[r]->(c:Claim {id: $claim_id})
         RETURN r, type(r) AS rel_type, other.id AS source_id, c.id AS target_id
         """
-        async with self._driver.session() as session:
+        async with self._session() as session:
             result = await session.run(query, {"claim_id": claim_id})
             records = [record async for record in result]
 
@@ -636,7 +654,7 @@ class GraphManager:
         RETURN a.id AS source, b.id AS target, type(r) AS rel_type,
                properties(r) AS props
         """
-        async with self._driver.session() as session:
+        async with self._session() as session:
             nodes_result = await session.run(nodes_query)
             node_records = [record async for record in nodes_result]
 
@@ -679,7 +697,7 @@ class GraphManager:
         ORDER BY tension_score DESC
         LIMIT 20
         """
-        async with self._driver.session() as session:
+        async with self._session() as session:
             result = await session.run(query)
             return [dict(record) async for record in result]
 
@@ -692,7 +710,7 @@ class GraphManager:
     ) -> None:
         """Execute a write query with error handling."""
         try:
-            async with self._driver.session() as session:
+            async with self._session() as session:
                 await session.run(query, params)
         except Exception as exc:
             logger.error(
@@ -705,7 +723,7 @@ class GraphManager:
         self, query: str, params: dict[str, Any], node_var: str
     ) -> list[dict[str, Any]]:
         """Execute a read query and return a list of node property dicts."""
-        async with self._driver.session() as session:
+        async with self._session() as session:
             result = await session.run(query, params)
             records = [record async for record in result]
         return [dict(record[node_var]) for record in records]

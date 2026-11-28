@@ -30,6 +30,7 @@ class ThreadTracerAgent(BaseAgent):
     """Single-call agent that narrates the reasoning chain between two graph nodes."""
 
     SYSTEM_PROMPT = _SYSTEM_PROMPT
+    ROLE = "report"
 
     async def trace(
         self,

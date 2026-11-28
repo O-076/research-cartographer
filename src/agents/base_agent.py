@@ -23,6 +23,8 @@ from tenacity import (
     wait_exponential,
 )
 
+from src.core.config import Settings, get_settings
+
 logger = logging.getLogger(__name__)
 
 T = TypeVar("T", bound=BaseModel)
@@ -56,10 +58,13 @@ class LLMResponseError(Exception):
 class BaseAgent:
     """Abstract base for all Research Cartographer agents.
 
-    Sub-classes must define ``SYSTEM_PROMPT`` as a class attribute.
+    Sub-classes must define ``SYSTEM_PROMPT`` as a class attribute and
+    declare ``ROLE`` (one of ``src.core.config.ROLES``), which selects the
+    chat deployment from ``Settings``.
     """
 
     SYSTEM_PROMPT: str = ""
+    ROLE: str = ""
 
     def __init__(
         self,
@@ -70,16 +75,21 @@ class BaseAgent:
         foundry_iq_endpoint: str | None = None,
         foundry_iq_key: str | None = None,
         foundry_iq_kb_id: str | None = None,
+        settings: Settings | None = None,
     ) -> None:
+        self._settings = settings or get_settings()
         self._openai_endpoint = (
-            azure_openai_endpoint or _required_env("AZURE_OPENAI_ENDPOINT")
+            azure_openai_endpoint
+            or self._settings.azure_openai_endpoint
+            or _required_env("AZURE_OPENAI_ENDPOINT")
         ).rstrip("/")
         self._openai_key = azure_openai_key or _required_env("AZURE_OPENAI_KEY")
         self._openai_deployment = (
-            azure_openai_deployment or _required_env("AZURE_OPENAI_DEPLOYMENT")
+            azure_openai_deployment or self._settings.deployment_for(self.ROLE)
         )
         self._embedding_deployment = (
             azure_openai_embedding_deployment
+            or self._settings.azure_openai_embedding_deployment
             or _required_env("AZURE_OPENAI_EMBEDDING_DEPLOYMENT")
         )
         self._foundry_endpoint = (
@@ -147,7 +157,7 @@ class BaseAgent:
         url = (
             f"{self._openai_endpoint}/openai/deployments/"
             f"{self._openai_deployment}/chat/completions"
-            "?api-version=2024-12-01-preview"
+            f"?api-version={self._settings.chat_api_version}"
         )
         headers = {
             "api-key": self._openai_key,
@@ -180,7 +190,7 @@ class BaseAgent:
         url = (
             f"{self._openai_endpoint}/openai/deployments/"
             f"{self._embedding_deployment}/embeddings"
-            "?api-version=2024-06-01"
+            f"?api-version={self._settings.embeddings_api_version}"
         )
         headers = {
             "api-key": self._openai_key,

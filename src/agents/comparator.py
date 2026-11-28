@@ -17,6 +17,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from src.agents.base_agent import BaseAgent, LLMResponseError
+from src.core.config import get_settings
 from src.graph.graph_manager import GraphManager
 from src.graph.schema import Claim, Edge
 
@@ -26,17 +27,7 @@ logger = logging.getLogger(__name__)
 # Configuration
 # ---------------------------------------------------------------------------
 
-# Minimum cosine similarity to consider a claim pair worth evaluating
-SIMILARITY_THRESHOLD: float = 0.35
-
-# Maximum claim pairs sent in a single LLM call
-_MAX_PAIRS_PER_CALL: int = 10
-
-# Maximum total LLM comparison calls per comparator run
-_MAX_LLM_CALLS: int = 500
-
-# Minimum LLM-reported strength to persist an edge
-_MIN_EDGE_STRENGTH: float = 0.15
+# Thresholds and limits live in src/core/config.py (Settings.comparator_*).
 
 # ---------------------------------------------------------------------------
 # Pydantic models for LLM output parsing
@@ -103,6 +94,7 @@ class ComparatorAgent(BaseAgent):
     """Agent 2 - Detect typed edges between claims from different papers."""
 
     SYSTEM_PROMPT = _SYSTEM_PROMPT
+    ROLE = "comparator"
 
     async def run_for_paper(
         self,
@@ -151,7 +143,9 @@ class ComparatorAgent(BaseAgent):
             logger.info("No candidate pairs above similarity threshold")
             return
 
-        max_pairs = _MAX_LLM_CALLS * _MAX_PAIRS_PER_CALL
+        settings = get_settings()
+        pairs_per_call = settings.comparator_pairs_per_call
+        max_pairs = settings.comparator_max_calls * pairs_per_call
         if len(candidate_pairs) > max_pairs:
             logger.warning(
                 "Candidate pair count exceeded comparator cap; sampling pairs",
@@ -201,7 +195,7 @@ class ComparatorAgent(BaseAgent):
             for item in edges_parsed:
                 if item.relationship == "none":
                     continue
-                if item.strength < _MIN_EDGE_STRENGTH:
+                if item.strength < settings.comparator_min_edge_strength:
                     continue
 
                 edge = Edge(
@@ -228,15 +222,15 @@ class ComparatorAgent(BaseAgent):
             return results
 
         import asyncio
-        sem = asyncio.Semaphore(15)
+        sem = asyncio.Semaphore(settings.comparator_concurrency)
 
         async def process_batch_with_sem(batch):
             async with sem:
                 return await process_batch(batch)
 
         tasks = []
-        for batch_start in range(0, len(candidate_pairs), _MAX_PAIRS_PER_CALL):
-            batch = candidate_pairs[batch_start : batch_start + _MAX_PAIRS_PER_CALL]
+        for batch_start in range(0, len(candidate_pairs), pairs_per_call):
+            batch = candidate_pairs[batch_start : batch_start + pairs_per_call]
             tasks.append(process_batch_with_sem(batch))
 
         for coro in asyncio.as_completed(tasks):
@@ -256,6 +250,7 @@ class ComparatorAgent(BaseAgent):
         existing_claims: list[Claim],
     ) -> list[tuple[Claim, Claim, float]]:
         """Return (new, existing, similarity) triples above threshold."""
+        threshold = get_settings().comparator_similarity_threshold
         pairs: list[tuple[Claim, Claim, float]] = []
         for nc in new_claims:
             if not nc.embedding:
@@ -264,7 +259,7 @@ class ComparatorAgent(BaseAgent):
                 if not ec.embedding:
                     continue
                 sim = self.cosine_similarity(nc.embedding, ec.embedding)
-                if sim > SIMILARITY_THRESHOLD:
+                if sim > threshold:
                     pairs.append((nc, ec, sim))
 
         # Sort by similarity descending so the LLM sees the strongest first

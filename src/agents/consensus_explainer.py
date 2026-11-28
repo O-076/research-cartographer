@@ -26,6 +26,7 @@ class ConsensusExplainerAgent(BaseAgent):
     """Single-call agent that explains field consensus for a given claim."""
 
     SYSTEM_PROMPT = _SYSTEM_PROMPT
+    ROLE = "report"
 
     async def explain(
         self,

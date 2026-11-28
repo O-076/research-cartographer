@@ -107,7 +107,7 @@ Sub-agents are lazily instantiated and reused across papers.
 Receives the parsed chunks from the Cartographer, sends them in batches to the LLM with a structured extraction prompt, and yields `Claim` + `Concept` objects. Each claim gets an embedding. If called without chunks, it falls back to querying Foundry IQ per section type. Claims are not deduplicated (see `docs/DECISIONS.md`).
 
 **Comparator (`comparator.py`)**
-Compares new claims against all existing claims from other papers. Uses a cosine similarity pre-filter (`SIMILARITY_THRESHOLD`, 0.35) to avoid sending every pair to the LLM. Candidate pairs are classified into: `supports`, `contradicts`, `extends`, `replicates`, `refines`, or `none`. Edges are written to Neo4j with a strength score and reasoning text.
+Compares new claims against all existing claims from other papers. Uses a cosine similarity pre-filter (`Settings.comparator_similarity_threshold`, 0.35) to avoid sending every pair to the LLM. Candidate pairs are classified into: `supports`, `contradicts`, `extends`, `replicates`, `refines`, or `none`. Edges are written to Neo4j with a strength score and reasoning text.
 
 **Gap Finder (`gap_finder.py`)**
 Takes all claims in the graph, prompts the LLM to identify open research questions, then scores novelty by querying the OpenAlex API. Questions with high novelty scores are written as `OpenQuestion` nodes linked to their related claims.
@@ -118,7 +118,7 @@ Takes all claims in the graph, prompts the LLM to identify open research questio
 Called by `GET /claim/{id}/consensus/explain`. Receives a claim, its connected edges, and a pre-computed consensus percentage. Produces a 2-3 sentence narrative explaining the field's agreement or disagreement on that claim.
 
 **Claim Verifier (`claim_verifier.py`)**
-Called by `GET /verify?statement=...`. Embeds the user's statement, retrieves the top 15 most similar claims by cosine similarity (threshold 0.40), then sends a single batched LLM call to classify each as `supports`, `contradicts`, or `neutral`.
+Called by `GET /verify?statement=...`. Embeds the user's statement, retrieves the top 15 most similar claims by cosine similarity (threshold 0.40; `Settings.verifier_top_k` and `Settings.verifier_similarity_threshold`), then sends a single batched LLM call to classify each as `supports`, `contradicts`, or `neutral`.
 
 **Thread Tracer (`thread_tracer.py`)**
 Called by `GET /trace?from_id=...&to_id=...`. Receives the shortest path between two nodes (computed by `graph_manager.get_path_between()` using Cypher `shortestPath`, max 6 hops). Generates a 3-5 sentence narrative explaining the conceptual chain.
@@ -259,4 +259,8 @@ All required (the app fails at startup without them):
 - `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_KEY`, `AZURE_OPENAI_DEPLOYMENT`, `AZURE_OPENAI_EMBEDDING_DEPLOYMENT`
 - `NEO4J_URI`, `NEO4J_USERNAME`, `NEO4J_PASSWORD`
 
-Thresholds, limits, host, port and log level are constants in code, not environment variables.
+Optional:
+- `NEO4J_DATABASE`: database name. Unset uses the driver default. New Aura instances use the instance id as the database name.
+- `RC_MODEL_EXTRACTOR`, `RC_MODEL_COMPARATOR`, `RC_MODEL_VERIFIER`, `RC_MODEL_GAP`, `RC_MODEL_REPORT`: per-role chat deployments. Each defaults to `AZURE_OPENAI_DEPLOYMENT`.
+
+Thresholds, limits and API versions live in one frozen `Settings` object in `src/core/config.py`. Each field defaults to the value the code used before and can be overridden by `RC_` plus the upper-case field name, for example `RC_COMPARATOR_SIMILARITY_THRESHOLD`. Host, port and log level are constants in code.

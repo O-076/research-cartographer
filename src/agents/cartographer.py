@@ -47,6 +47,7 @@ class CartographerAgent(BaseAgent):
     """
 
     SYSTEM_PROMPT = ""  # Not used directly - sub-agents have their own prompts
+    ROLE = "extractor"  # paper metadata extraction
 
     def __init__(
         self,
@@ -72,7 +73,8 @@ class CartographerAgent(BaseAgent):
         self._gap_finder: GapFinderAgent | None = None
 
     # ------------------------------------------------------------------
-    # Sub-agent initialisation (shares Azure credentials)
+    # Sub-agent initialisation (shares Azure credentials; each sub-agent
+    # resolves its own chat deployment from its ROLE)
     # ------------------------------------------------------------------
 
     def _get_extractor(self) -> ExtractorAgent:
@@ -80,7 +82,6 @@ class CartographerAgent(BaseAgent):
             self._extractor = ExtractorAgent(
                 azure_openai_endpoint=self._openai_endpoint,
                 azure_openai_key=self._openai_key,
-                azure_openai_deployment=self._openai_deployment,
                 azure_openai_embedding_deployment=self._embedding_deployment,
                 foundry_iq_endpoint=self._foundry_endpoint,
                 foundry_iq_key=self._foundry_key,
@@ -93,7 +94,6 @@ class CartographerAgent(BaseAgent):
             self._comparator = ComparatorAgent(
                 azure_openai_endpoint=self._openai_endpoint,
                 azure_openai_key=self._openai_key,
-                azure_openai_deployment=self._openai_deployment,
                 azure_openai_embedding_deployment=self._embedding_deployment,
                 foundry_iq_endpoint=self._foundry_endpoint,
                 foundry_iq_key=self._foundry_key,
@@ -106,7 +106,6 @@ class CartographerAgent(BaseAgent):
             self._gap_finder = GapFinderAgent(
                 azure_openai_endpoint=self._openai_endpoint,
                 azure_openai_key=self._openai_key,
-                azure_openai_deployment=self._openai_deployment,
                 azure_openai_embedding_deployment=self._embedding_deployment,
                 foundry_iq_endpoint=self._foundry_endpoint,
                 foundry_iq_key=self._foundry_key,
