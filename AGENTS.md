@@ -33,7 +33,7 @@ src/agents/      base_agent (shared LLM, embedding, retry), cartographer (pipeli
 src/api/         main.py (app + lifespan), models.py (all Pydantic models),
                  limiter.py, routes/graph.py (GET/POST/WS), routes/upload.py
 src/graph/       graph_manager.py (all Cypher), schema.py, delta_emitter.py
-src/ingestion/   pdf_parser.py, foundry_uploader.py
+src/ingestion/   pdf_parser.py, foundry_uploader.py, quote_match.py (claim quote verification)
 src/core/        config.py (frozen Settings: thresholds, limits, API versions, deployments),
                  ledger.py (per-run usage.jsonl, manifest.json, cost and running total),
                  prices.py (reads config/prices.json), llm_cache.py (RC_LLM_CACHE)

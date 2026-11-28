@@ -104,7 +104,14 @@ class Claim:
     confidence: float = 0.0
     section: str = SectionType.UNKNOWN.value
     embedding: list[float] = field(default_factory=list)
+    # Quote plus up to 250 characters of chunk context on each side when the
+    # quote was verified; otherwise the best-overlap chunk prefix.
     source_chunk_text: str = ""
+    # Verbatim span the model gave for the claim, whether it was found in the
+    # chunk, and its start in the normalized chunk (src/ingestion/quote_match.py).
+    quote: str = ""
+    quote_verified: bool = False
+    quote_char_offset: int | None = None
     created_at: datetime = field(default_factory=_utcnow)
 
 
@@ -193,6 +200,9 @@ def claim_to_props(claim: Claim) -> dict:
         "section": claim.section,
         "embedding": claim.embedding,
         "source_chunk_text": claim.source_chunk_text,
+        "quote": claim.quote,
+        "quote_verified": claim.quote_verified,
+        "quote_char_offset": claim.quote_char_offset,
         "created_at": claim.created_at.isoformat(),
     }
 

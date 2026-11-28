@@ -75,7 +75,7 @@ Hard technical problems in this project and how the code handles them. Values qu
 
 **Problem:** The extraction LLM may invent claims that are not in the paper.
 
-**Decision:** each claim keeps its source chunk text (capped at 500 characters) and a `confidence` score shown in the side panel. A source-similarity check before writing is not implemented.
+**Decision** (`src/agents/extractor.py`, `src/ingestion/quote_match.py`): the extraction prompt asks for a `quote` per claim, the shortest verbatim span of the chunk (at most 40 words) that states it. The quote is checked in code against the exact chunk texts sent in that call. Both sides are normalized (NFKC, ligatures expanded, line-break hyphenation joined, whitespace collapsed, case folded); an exact substring wins, otherwise at least 90% of the quote's word tokens must appear in order within a window of chunk tokens no longer than 1.5 times the quote. Each Claim stores `quote`, `quote_verified` and `quote_char_offset` (in the normalized chunk). For a verified quote, `source_chunk_text` holds the quote plus up to 250 characters of chunk context on each side; an unverified claim keeps the best-overlap chunk prefix (500 characters) and is flagged. `RC_DROP_UNVERIFIED_CLAIMS=true` skips unverified claims. The verified share is logged per paper.
 
 ---
 

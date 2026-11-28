@@ -65,6 +65,8 @@ class Settings(BaseModel):
 
     # Extractor (src/agents/extractor.py)
     extractor_chunks_per_call: int = 6
+    # True skips claims whose quote is not found in the chunk text.
+    drop_unverified_claims: bool = False
 
     # Gap finder (src/agents/gap_finder.py)
     gap_claims_per_call: int = 30

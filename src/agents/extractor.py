@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 from src.agents.base_agent import BaseAgent, BudgetExceededError, LLMResponseError
 from src.core.config import get_settings
 from src.graph.schema import Claim, Concept
+from src.ingestion.quote_match import excerpt, find_quote
 
 logger = logging.getLogger(__name__)
 
@@ -41,6 +42,9 @@ class ExtractedClaim(BaseModel):
     section: Literal[
         "abstract", "intro", "methods", "results", "discussion", "other", "unknown"
     ] = Field("unknown", description="Paper section the claim comes from")
+    quote: str = Field(
+        "", description="Shortest verbatim span of the chunk that states the claim"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -77,12 +81,13 @@ RULES:
 - Assign a confidence score (0.0–1.0) reflecting how clearly the text
   supports the claim.
 - Indicate the paper section the claim comes from.
+- For each claim, give a "quote": the shortest verbatim span of the chunk, at most 40 words, that states the claim.
 - Provide 1 to 2 high-level, overarching thematic concepts (e.g., 'Transformers', 'Computer Vision') for each claim.
 - IMPORTANT: Prioritize quality over quantity for concepts. Do NOT extract trivial, hyper-specific keywords or low-level entities. Concepts should act as broad bridges that connect claims across entirely different papers in the same field.
 
 You MUST respond with valid JSON.
 Return a JSON object with a single key "claims" whose value is an array.
-Each element must have: text, type, confidence, section, concepts.
+Each element must have: text, type, confidence, section, concepts, quote.
 
 Example:
 {
@@ -92,7 +97,8 @@ Example:
       "type": "finding",
       "confidence": 0.95,
       "section": "results",
-      "concepts": ["Accuracy Benchmark", "Model X"]
+      "concepts": ["Accuracy Benchmark", "Model X"],
+      "quote": "Model X reaches 94% accuracy on benchmark Y"
     }
   ]
 }
@@ -136,7 +142,11 @@ class ExtractorAgent(BaseAgent):
         )
 
         # 2. Batch chunks and call the LLM
-        chunks_per_call = get_settings().extractor_chunks_per_call
+        settings = get_settings()
+        chunks_per_call = settings.extractor_chunks_per_call
+        claims_seen = 0
+        claims_verified = 0
+        claims_dropped = 0
         for batch_start in range(0, len(all_chunks), chunks_per_call):
             batch = all_chunks[batch_start : batch_start + chunks_per_call]
             combined_text = self._format_chunks(batch)
@@ -175,8 +185,25 @@ class ExtractorAgent(BaseAgent):
                 )
                 continue
 
-            # 4. Convert to schema Claim with embedding
+            # 4. Verify each quote against the exact chunk texts sent, then
+            #    convert to schema Claim with embedding.
+            batch_texts = [_chunk_text(chunk) for chunk in batch]
             for item in extracted:
+                claims_seen += 1
+                located = find_quote(item.quote, batch_texts)
+                if located is not None:
+                    position, found = located
+                    claims_verified += 1
+                    source_chunk = excerpt(batch_texts[position], found)
+                    quote_offset: int | None = found.offset
+                else:
+                    if settings.drop_unverified_claims:
+                        claims_dropped += 1
+                        continue
+                    # Unverified: keep the old best-overlap chunk prefix, flagged.
+                    source_chunk = self._best_source_chunk(batch, item.text)
+                    quote_offset = None
+
                 try:
                     embedding = await self.get_embedding(
                         item.text,
@@ -193,9 +220,6 @@ class ExtractorAgent(BaseAgent):
                     )
                     embedding = []
 
-                # Find the source chunk text for provenance
-                source_chunk = self._best_source_chunk(batch, item.text)
-
                 claim = Claim(
                     id=str(uuid.uuid4()),
                     paper_id=paper_id,
@@ -205,6 +229,9 @@ class ExtractorAgent(BaseAgent):
                     section=item.section,
                     embedding=embedding,
                     source_chunk_text=source_chunk,
+                    quote=item.quote,
+                    quote_verified=located is not None,
+                    quote_char_offset=quote_offset,
                 )
                 
                 # Extract and embed Concepts
@@ -230,7 +257,16 @@ class ExtractorAgent(BaseAgent):
                 )
                 yield claim, concepts
 
-        logger.info("Extractor finished", extra={"paper_id": paper_id})
+        logger.info(
+            "Extractor finished",
+            extra={
+                "paper_id": paper_id,
+                "claims": claims_seen,
+                "quotes_verified": claims_verified,
+                "verified_share": round(claims_verified / claims_seen, 3) if claims_seen else None,
+                "unverified_dropped": claims_dropped,
+            },
+        )
 
     # ------------------------------------------------------------------
     # Internal helpers
@@ -287,7 +323,7 @@ class ExtractorAgent(BaseAgent):
         """Concatenate chunk texts for the LLM prompt."""
         parts: list[str] = []
         for i, chunk in enumerate(chunks):
-            text = chunk.get("content", chunk.get("text", ""))
+            text = _chunk_text(chunk)
             section = chunk.get("metadata", {}).get("section", "unknown")
             parts.append(f"[Chunk {i + 1} | section={section}]\n{text}")
         return "\n\n".join(parts)
@@ -296,7 +332,9 @@ class ExtractorAgent(BaseAgent):
     def _best_source_chunk(chunks: list[dict], claim_text: str) -> str:
         """Return the chunk text that most likely sourced *claim_text*.
 
-        Simple heuristic: pick the chunk with the most word overlap.
+        Fallback for claims whose quote could not be verified. Simple
+        heuristic: pick the chunk with the most word overlap, first 500
+        characters.
         """
         claim_words = set(claim_text.lower().split())
         best_text = ""
@@ -309,3 +347,8 @@ class ExtractorAgent(BaseAgent):
                 best_score = overlap
                 best_text = text
         return best_text[:500]  # cap length for storage
+
+
+def _chunk_text(chunk: dict) -> str:
+    """Return the text of a chunk dict exactly as it is sent to the model."""
+    return chunk.get("content", chunk.get("text", ""))
