@@ -702,6 +702,27 @@ class GraphManager:
             return [dict(record) async for record in result]
 
     # ------------------------------------------------------------------
+    # Maintenance
+    # ------------------------------------------------------------------
+
+    async def count_nodes(self) -> int:
+        """Return the number of nodes in the configured database."""
+        async with self._session() as session:
+            result = await session.run("MATCH (n) RETURN count(n) AS n")
+            record = await result.single()
+        return int(record["n"]) if record else 0
+
+    async def clear_all(self) -> dict[str, int]:
+        """Delete every node and relationship. Used by scripts/db_clear.py."""
+        async with self._session() as session:
+            result = await session.run("MATCH (n) DETACH DELETE n")
+            summary = await result.consume()
+        return {
+            "nodes_deleted": summary.counters.nodes_deleted,
+            "relationships_deleted": summary.counters.relationships_deleted,
+        }
+
+    # ------------------------------------------------------------------
     # Internal helpers
     # ------------------------------------------------------------------
 

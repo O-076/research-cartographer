@@ -69,7 +69,7 @@ Takes a list of `PaperChunk` objects and uploads them as documents to the Foundr
 
 ### Foundry IQ status
 
-The Foundry IQ code path exists but is inactive in the current pipeline. `main.py` builds `CartographerAgent` without a `FoundryIQUploader`, so the upload step is skipped, and the Cartographer passes locally parsed chunks to the Extractor, so `query_foundry_iq()` is never called. `BaseAgent` still requires the three `AZURE_FOUNDRY_IQ_*` variables at startup.
+The Foundry IQ code path exists but is inactive in the current pipeline. `main.py` builds `CartographerAgent` without a `FoundryIQUploader`, so the upload step is skipped, and the Cartographer passes locally parsed chunks to the Extractor, so `query_foundry_iq()` is never called. `RC_FOUNDRY_ENABLED` (default true) is the switch: Foundry IQ is active only when it is true and all three `AZURE_FOUNDRY_IQ_*` variables are set (`BaseAgent.foundry_active`). `BaseAgent` no longer requires those variables. When Foundry IQ is inactive the Cartographer skips the upload even if an uploader is passed, and `query_foundry_iq()` raises `FoundryQueryError` without an HTTP call. An upload failure is logged once per paper and does not change the pipeline result.
 
 ---
 
@@ -79,11 +79,11 @@ All agents inherit from `BaseAgent` (`base_agent.py`), which provides:
 
 - `chat_completion()` - Azure OpenAI chat with retry/backoff. Each agent declares a `ROLE` (extractor, comparator, verifier, gap, report) and uses the matching `RC_MODEL_<ROLE>` deployment, falling back to `AZURE_OPENAI_DEPLOYMENT` (currently `gpt-5.4-mini`; `gpt-5.4-nano` is also deployed). Requests to gpt-5.x and o-series deployments send `max_completion_tokens` and no temperature, plus `reasoning_effort` only when `RC_REASONING_EFFORT` is set; other models get `max_tokens` and `temperature`. The family is detected from the deployment name.
 - `get_embedding()` / `get_embeddings_batch()` - Azure OpenAI embeddings, using the deployment in `AZURE_OPENAI_EMBEDDING_DEPLOYMENT` (currently `text-embedding-3-large`, 3,072 dimensions). No `dimensions` parameter is sent and no code assumes a vector size. Vectors are stored as the `embedding` property on `Claim` and `Concept` nodes, so vectors from different embedding models must not be mixed in one database: cosine similarity returns 0.0 for vectors of different lengths.
-- `query_foundry_iq()` - Foundry IQ knowledge base query with optional paper_id/section filters.
+- `query_foundry_iq()` - Foundry IQ knowledge base query with optional paper_id/section filters. Raises `FoundryQueryError` when Foundry IQ is inactive.
 - `parse_json_response()` / `parse_json_list()` - strips markdown fences, parses JSON, validates against Pydantic models.
 - `cosine_similarity()` - numpy-free dot-product implementation.
 
-HTTP calls use `httpx.AsyncClient` with `tenacity` retry (3 attempts, exponential backoff 1-16s).
+HTTP calls use `httpx.AsyncClient` with `tenacity` retry: 3 attempts, only on `httpx.RequestError`, HTTP 429 and HTTP 5xx. Other 4xx responses fail at once. A `Retry-After` header (seconds or HTTP date, capped at `RETRY_AFTER_MAX_SECONDS` = 60) sets the wait; otherwise backoff is exponential, 1-16 s. Each chat and embedding attempt is its own ledger row.
 
 ### Pipeline Agents (run automatically per upload)
 
@@ -255,11 +255,12 @@ OpenQuestion:  #F3F4F6 (light gray)
 All values in `.env` (gitignored). See `.env.example` for the full list.
 
 All required (the app fails at startup without them):
-- `AZURE_FOUNDRY_IQ_ENDPOINT`, `AZURE_FOUNDRY_IQ_KEY`, `AZURE_FOUNDRY_IQ_KB_ID`
 - `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_KEY`, `AZURE_OPENAI_DEPLOYMENT`, `AZURE_OPENAI_EMBEDDING_DEPLOYMENT`
 - `NEO4J_URI`, `NEO4J_USERNAME`, `NEO4J_PASSWORD`
 
 Optional:
+- `AZURE_FOUNDRY_IQ_ENDPOINT`, `AZURE_FOUNDRY_IQ_KEY`, `AZURE_FOUNDRY_IQ_KB_ID`: Foundry IQ, used only when all three are set and `RC_FOUNDRY_ENABLED` is true.
+- `RC_FOUNDRY_ENABLED`: Foundry IQ switch, default true.
 - `NEO4J_DATABASE`: database name. Unset uses the driver default. New Aura instances use the instance id as the database name.
 - `RC_MODEL_EXTRACTOR`, `RC_MODEL_COMPARATOR`, `RC_MODEL_VERIFIER`, `RC_MODEL_GAP`, `RC_MODEL_REPORT`: per-role chat deployments. Each defaults to `AZURE_OPENAI_DEPLOYMENT`.
 - `RC_REASONING_EFFORT`: sent to gpt-5.x and o-series deployments only when set.
@@ -268,7 +269,7 @@ Optional:
 
 ## Usage Ledger
 
-Every chat and embedding attempt, including failed and retried ones, appends one JSON line to `runs/<run_id>/usage.jsonl` (gitignored) with timestamp, agent, purpose, model (deployment), model_returned, paper_id, prompt_tokens, completion_tokens, reasoning_tokens, cached_tokens, latency_ms, attempt and status. `run_id` is the process start time in UTC plus `RC_RUN_LABEL`. `runs/<run_id>/manifest.json` holds `Settings.manifest()`, the embedding deployment, the sha256 of each system prompt and the git commit hash. `python scripts/usage_report.py [runs/<run_id>]` prints the totals.
+Every chat and embedding attempt, including failed and retried ones, appends one JSON line to `runs/<run_id>/usage.jsonl` (gitignored) with timestamp, agent, purpose, model (deployment), model_returned, paper_id, prompt_tokens, completion_tokens, reasoning_tokens, cached_tokens, latency_ms, attempt and status. `run_id` is the process start time in UTC plus `RC_RUN_LABEL`. `runs/<run_id>/manifest.json` holds `Settings.manifest()`, the embedding deployment, the sha256 of each system prompt and the git commit hash. `python scripts/usage_report.py [runs/<run_id>]` prints the totals. `python scripts/db_clear.py` deletes every node after showing the target host and asking you to type it.
 
 ## Settings
 

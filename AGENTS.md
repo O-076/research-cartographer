@@ -38,7 +38,8 @@ src/core/        config.py (frozen Settings: thresholds, limits, API versions, d
                  ledger.py (per-run usage.jsonl and manifest.json)
 src/frontend/    index.html, graph.js (single IIFE), styles.css
 docs/            ARCHITECTURE, DECISIONS, CONVENTIONS, ROADMAP
-scripts/         usage_report.py (summarizes runs/<run_id>/usage.jsonl)
+scripts/         usage_report.py (summarizes runs/<run_id>/usage.jsonl),
+                 db_clear.py (deletes all nodes after host confirmation)
 tests/           pytest suite, no network (fake client via _post_chat/_post_embeddings)
 scratch/         local-only debug scripts (gitignored)
 ```

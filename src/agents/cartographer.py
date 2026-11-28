@@ -200,8 +200,8 @@ class CartographerAgent(BaseAgent):
             if chunks:
                 await self._extract_metadata(chunks, paper_id)
 
-            # 2. Upload to Foundry IQ
-            if self._uploader and chunks:
+            # 2. Upload to Foundry IQ (skipped when disabled or unconfigured)
+            if self._uploader and chunks and self.foundry_active:
                 try:
                     upload_result = await self._uploader.upload_chunks(chunks)
                     logger.info(
