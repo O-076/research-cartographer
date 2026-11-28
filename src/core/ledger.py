@@ -5,6 +5,11 @@ attempts) appends one JSON line to ``runs/<run_id>/usage.jsonl``. The run
 also gets ``runs/<run_id>/manifest.json`` with ``Settings.manifest()``, the
 sha256 of each system prompt seen and the git commit hash.
 
+Each row carries ``cost_usd`` priced from ``config/prices.json``
+(``src.core.prices``); the ledger keeps the running total for the run in
+``total_usd``. A deployment with no price gets ``cost_usd`` null and one
+WARNING.
+
 ``run_id`` is the process start time in UTC plus ``RC_RUN_LABEL`` when set.
 """
 
@@ -22,6 +27,7 @@ from pathlib import Path
 from typing import Any
 
 from src.core.config import Settings, get_settings
+from src.core.prices import Prices, load_prices, row_cost
 
 logger = logging.getLogger(__name__)
 
@@ -46,7 +52,9 @@ LEDGER_FIELDS: tuple[str, ...] = (
     "attempt",
     "status",
     "finish_reason",
+    "cost_usd",
 )
+
 
 
 def make_run_id(started: datetime, label: str | None) -> str:
@@ -97,8 +105,16 @@ def _git_commit() -> str | None:
 class UsageLedger:
     """Append-only JSONL usage log plus a run manifest."""
 
-    def __init__(self, settings: Settings, started: datetime = PROCESS_START) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        started: datetime = PROCESS_START,
+        prices: Prices | None = None,
+    ) -> None:
         self._settings = settings
+        self._prices = load_prices() if prices is None else prices
+        self._unpriced_warned: set[str] = set()
+        self._total_usd = 0.0
         self.run_id = make_run_id(started, settings.run_label)
         runs_dir = Path(settings.runs_dir)
         if not runs_dir.is_absolute():
@@ -127,10 +143,29 @@ class UsageLedger:
             self._prompts[name] = digest
             self._write_manifest_locked()
 
+    @property
+    def total_usd(self) -> float:
+        """Running cost of every priced row recorded in this run."""
+        with self._lock:
+            return self._total_usd
+
     def record(self, row: dict[str, Any]) -> None:
         """Append one usage row. Unknown keys are dropped, missing keys are null."""
-        line = json.dumps({key: row.get(key) for key in LEDGER_FIELDS})
+        row = dict(row)
         with self._lock:
+            cost = row_cost(row, self._prices)
+            row["cost_usd"] = cost
+            if cost is None:
+                model = row.get("model") or ""
+                if model not in self._unpriced_warned:
+                    self._unpriced_warned.add(model)
+                    logger.warning(
+                        "No price for deployment %s in config/prices.json; cost_usd is null",
+                        model,
+                    )
+            else:
+                self._total_usd += cost
+            line = json.dumps({key: row.get(key) for key in LEDGER_FIELDS})
             if not self._manifest_written:
                 self._write_manifest_locked()
             with self.usage_path.open("a", encoding="utf-8") as handle:

@@ -35,7 +35,9 @@ src/api/         main.py (app + lifespan), models.py (all Pydantic models),
 src/graph/       graph_manager.py (all Cypher), schema.py, delta_emitter.py
 src/ingestion/   pdf_parser.py, foundry_uploader.py
 src/core/        config.py (frozen Settings: thresholds, limits, API versions, deployments),
-                 ledger.py (per-run usage.jsonl and manifest.json)
+                 ledger.py (per-run usage.jsonl, manifest.json, cost and running total),
+                 prices.py (reads config/prices.json)
+config/          prices.json (USD per 1M tokens per deployment; public prices)
 src/frontend/    index.html, graph.js (single IIFE), styles.css
 docs/            ARCHITECTURE, DECISIONS, CONVENTIONS, ROADMAP
 scripts/         usage_report.py (summarizes runs/<run_id>/usage.jsonl),

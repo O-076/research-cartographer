@@ -1731,6 +1731,8 @@ async function downloadReviewDocx(review) {
                 const selectedNode = state.nodes.get(state.selectedNodeId);
                 if (selectedNode) openDetailPanel(selectedNode);
             }
+        } else if (status === "error" && data.reason === "budget") {
+            showToast("Run spend cap reached; processing stopped", "error");
         } else if (status === "error") {
             showToast("⚠️ Error processing paper", "error");
         }

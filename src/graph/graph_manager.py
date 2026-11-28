@@ -138,13 +138,22 @@ class GraphManager:
         props = paper_to_props(paper)
         await self._write(query, {"id": paper.id, "props": props}, "add_paper")
 
-    async def update_paper_status(self, paper_id: str, status: str) -> None:
-        """Update the pipeline status on a Paper node."""
+    async def update_paper_status(
+        self, paper_id: str, status: str, reason: str | None = None
+    ) -> None:
+        """Update the pipeline status on a Paper node.
+
+        ``reason`` is stored as ``status_reason``; None removes it.
+        """
         query = """
         MATCH (p:Paper {id: $id})
-        SET p.status = $status
+        SET p.status = $status, p.status_reason = $reason
         """
-        await self._write(query, {"id": paper_id, "status": status}, "update_paper_status")
+        await self._write(
+            query,
+            {"id": paper_id, "status": status, "reason": reason},
+            "update_paper_status",
+        )
 
     async def update_paper_metadata(self, paper_id: str, title: str, authors: list[str], year: int | None, abstract: str | None) -> None:
         """Update the extracted metadata on a Paper node."""

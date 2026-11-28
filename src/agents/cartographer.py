@@ -16,7 +16,7 @@ import asyncio
 import logging
 from typing import Any
 
-from src.agents.base_agent import BaseAgent
+from src.agents.base_agent import BaseAgent, BudgetExceededError
 from src.agents.comparator import ComparatorAgent
 from src.agents.extractor import ExtractorAgent
 from src.agents.gap_finder import GapFinderAgent
@@ -363,6 +363,21 @@ class CartographerAgent(BaseAgent):
             await self._set_status(paper_id, PipelineStatus.COMPLETE)
             summary["status"] = PipelineStatus.COMPLETE.value
 
+        except BudgetExceededError as exc:
+            # Spend cap: stop this paper cleanly. Claims and edges already
+            # written stay in the graph.
+            logger.warning(
+                "Run spend cap reached; stopping paper",
+                extra={
+                    "paper_id": paper_id,
+                    "total_usd": round(exc.total_usd, 6),
+                    "cap_usd": exc.cap_usd,
+                },
+            )
+            await self._set_status(paper_id, PipelineStatus.ERROR, reason="budget")
+            summary["status"] = PipelineStatus.ERROR.value
+            summary["reason"] = "budget"
+
         except Exception as exc:
             logger.error(
                 "Pipeline error",
@@ -398,17 +413,23 @@ class CartographerAgent(BaseAgent):
         status = self._paper_states.get(paper_id)
         return status.value if status else "unknown"
 
-    async def _set_status(self, paper_id: str, status: PipelineStatus) -> None:
-        """Update pipeline state in memory, Neo4j, and via WebSocket."""
+    async def _set_status(
+        self, paper_id: str, status: PipelineStatus, reason: str | None = None
+    ) -> None:
+        """Update pipeline state in memory, Neo4j, and via WebSocket.
+
+        ``reason`` (for example "budget") is stored on the Paper and sent with
+        the status event.
+        """
         self._paper_states[paper_id] = status
         try:
-            await self._graph.update_paper_status(paper_id, status.value)
+            await self._graph.update_paper_status(paper_id, status.value, reason=reason)
         except Exception as exc:
             logger.warning(
                 "Failed to update paper status in Neo4j",
                 extra={"paper_id": paper_id, "error": str(exc)},
             )
-        await self._delta.emit_paper_status(paper_id, status.value)
+        await self._delta.emit_paper_status(paper_id, status.value, reason=reason)
         logger.info(
             "Pipeline status changed",
             extra={"paper_id": paper_id, "status": status.value},
@@ -436,6 +457,8 @@ class CartographerAgent(BaseAgent):
             p = Paper(id=paper_id, title=title, authors=authors, year=year, abstract=abstract, status=self.get_paper_status(paper_id))
             await self._delta.emit_node_added({"label": "Paper", **paper_to_props(p)})
             logger.info("Paper metadata extracted", extra={"paper_id": paper_id, "title": title, "year": year})
+        except BudgetExceededError:
+            raise
         except Exception as exc:
             logger.warning("Paper metadata extraction failed", extra={"paper_id": paper_id, "error": str(exc)})
 

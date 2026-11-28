@@ -101,3 +101,36 @@ def test_run_id_uses_start_time_and_label():
     started = datetime(2026, 11, 28, 9, 30, 5, tzinfo=timezone.utc)
     assert make_run_id(started, None) == "20261128T093005Z"
     assert make_run_id(started, "nano trial/1") == "20261128T093005Z-nano-trial-1"
+
+
+def test_cost_uses_cached_rate_and_counts_reasoning_inside_output():
+    # 120 prompt (64 cached), 30 completion of which 12 reasoning, gpt-5.4-mini.
+    agent = FakeAgent(responses=[chat_response(reasoning_tokens=12, cached_tokens=64)])
+    asyncio.run(agent.chat_completion("hi", agent="extractor", purpose="extract_claims"))
+    (row,) = _rows()
+    expected = (56 * 0.75 + 64 * 0.075 + 30 * 4.50) / 1_000_000
+    assert row["cost_usd"] == pytest.approx(expected)
+    assert get_ledger().total_usd == pytest.approx(expected)
+
+
+def test_embedding_cost_and_running_total():
+    agent = FakeAgent()
+    for text in ("a", "b"):
+        asyncio.run(agent.get_embedding(text, agent="extractor", purpose="claim_embedding"))
+    rows = _rows()
+    assert [r["cost_usd"] for r in rows] == [pytest.approx(5 * 0.13 / 1_000_000)] * 2
+    assert get_ledger().total_usd == pytest.approx(10 * 0.13 / 1_000_000)
+
+
+def test_unknown_deployment_has_null_cost_and_warns_once(caplog):
+    agent = FakeAgent(
+        responses=[chat_response(), chat_response()],
+        azure_openai_deployment="unpriced-deployment",
+    )
+    with caplog.at_level("WARNING", logger="src.core.ledger"):
+        for _ in range(2):
+            asyncio.run(agent.chat_completion("hi", agent="extractor", purpose="p"))
+    assert [r["cost_usd"] for r in _rows()] == [None, None]
+    assert get_ledger().total_usd == 0.0
+    warnings = [r for r in caplog.records if "No price for deployment" in r.getMessage()]
+    assert len(warnings) == 1

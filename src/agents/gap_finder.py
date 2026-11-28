@@ -19,7 +19,7 @@ from typing import Any
 import httpx
 from pydantic import BaseModel, Field
 
-from src.agents.base_agent import BaseAgent, LLMResponseError
+from src.agents.base_agent import BaseAgent, BudgetExceededError, LLMResponseError
 from src.core.config import get_settings
 from src.graph.schema import Claim, OpenQuestion, QuestionStatus
 
@@ -160,6 +160,8 @@ class GapFinderAgent(BaseAgent):
                     agent="gap_finder",
                     purpose="find_gaps",
                 )
+            except BudgetExceededError:
+                raise
             except Exception as exc:
                 logger.error("LLM call failed during gap finding", extra={"error": str(exc)})
                 return []
@@ -201,8 +203,14 @@ class GapFinderAgent(BaseAgent):
             batch = all_claims[batch_start : batch_start + claims_per_call]
             tasks.append(process_batch(batch))
 
+        budget_error: BudgetExceededError | None = None
         for coro in asyncio.as_completed(tasks):
-            questions = await coro
+            # On a spend-cap stop, let batches already in flight finish.
+            try:
+                questions = await coro
+            except BudgetExceededError as exc:
+                budget_error = budget_error or exc
+                continue
             for question in questions:
                 logger.debug(
                     "Gap found",
@@ -212,6 +220,9 @@ class GapFinderAgent(BaseAgent):
                     },
                 )
                 yield question
+
+        if budget_error is not None:
+            raise budget_error
 
         logger.info("GapFinder finished")
         logger.info(
@@ -379,6 +390,8 @@ class GapFinderAgent(BaseAgent):
             _novelty_sources["llm_fallback"] += 1
             return novelty, evidence
 
+        except BudgetExceededError:
+            raise
         except Exception as e:
             logger.error(f"LLM fallback failed: {e}")
             bucket = sum(ord(char) for char in question) % 61

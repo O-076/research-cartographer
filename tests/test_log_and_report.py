@@ -74,3 +74,25 @@ def test_usage_report_totals_per_paper_and_purpose(tmp_path, monkeypatch, capsys
         ["paper-A", "extract_claims", "1"],
         ["paper-B", "compare_pairs", "1"],
     ]
+
+
+def test_usage_report_prices_rows_from_prices_file(tmp_path, monkeypatch, capsys):
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    rows = [
+        {"paper_id": "p", "purpose": "x", "agent": "a", "model": "gpt-5.4-mini",
+         "status": "ok", "prompt_tokens": 1_000_000, "cached_tokens": 0,
+         "completion_tokens": 0},
+        {"paper_id": "p", "purpose": "x", "agent": "a", "model": "mystery",
+         "status": "ok", "prompt_tokens": 10, "completion_tokens": 10},
+    ]
+    (run_dir / "usage.jsonl").write_text(
+        "\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(sys, "argv", ["usage_report.py", str(run_dir)])
+
+    usage_report.main()
+
+    out = capsys.readouterr().out
+    assert "total 0.7500" in out
+    assert "mystery (1 rows)" in out

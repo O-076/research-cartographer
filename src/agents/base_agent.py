@@ -140,6 +140,20 @@ class LLMResponseError(Exception):
     """Raised when the LLM returns unparseable output."""
 
 
+class BudgetExceededError(Exception):
+    """Raised before a request when the run total has reached RC_MAX_RUN_USD.
+
+    Nothing is sent. Requests already in flight are not affected.
+    """
+
+    def __init__(self, total_usd: float, cap_usd: float) -> None:
+        super().__init__(
+            f"Run spend cap reached: {total_usd:.4f} USD of {cap_usd:.4f} USD"
+        )
+        self.total_usd = total_usd
+        self.cap_usd = cap_usd
+
+
 # ---------------------------------------------------------------------------
 # Base agent
 # ---------------------------------------------------------------------------
@@ -445,6 +459,7 @@ class BaseAgent:
                     "paper_id": paper_id,
                     "attempt": attempt.retry_state.attempt_number,
                 }
+                self._check_budget()
                 try:
                     data = await post(url, body, headers)
                 except Exception as exc:
@@ -458,6 +473,15 @@ class BaseAgent:
                 _safe_ledger_call(self._ledger.record, row)
                 return data
         raise RuntimeError("Retry loop ended without a result")
+
+    def _check_budget(self) -> None:
+        """Raise BudgetExceededError when the run total is at or above the cap."""
+        cap = self._settings.max_run_usd
+        if cap is None:
+            return
+        total = self._ledger.total_usd
+        if total >= cap:
+            raise BudgetExceededError(total, cap)
 
     # ------------------------------------------------------------------
     # Foundry IQ - Knowledge Base Query

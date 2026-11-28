@@ -107,9 +107,17 @@ class DeltaEmitter:
                 extra={"removed": len(dead), "remaining": self.subscriber_count},
             )
 
-    async def emit_paper_status(self, paper_id: str, status: str) -> None:
-        """Convenience method: emit a paper pipeline status update."""
-        await self.emit("paper_status", {"paper_id": paper_id, "status": status})
+    async def emit_paper_status(
+        self, paper_id: str, status: str, reason: str | None = None
+    ) -> None:
+        """Convenience method: emit a paper pipeline status update.
+
+        ``reason`` (for example "budget") is included only when set.
+        """
+        data: dict[str, Any] = {"paper_id": paper_id, "status": status}
+        if reason:
+            data["reason"] = reason
+        await self.emit("paper_status", data)
 
     async def emit_node_added(self, node_data: dict[str, Any]) -> None:
         """Convenience method: emit a node_added event."""

@@ -4,26 +4,29 @@ Usage:
     python scripts/usage_report.py              # latest run under runs/
     python scripts/usage_report.py runs/<run_id>
 
-Prints totals by agent, purpose and model, totals per paper, totals per paper
-and purpose (for example compare_pairs and extract_claims calls per paper),
-reasoning tokens as a separate column and the prompt cache hit rate. An estimated cost is
-printed only when RC_PRICE_INPUT_PER_M, RC_PRICE_OUTPUT_PER_M and
-RC_PRICE_EMBED_PER_M are all set (prices in any currency per million tokens).
-Cached prompt tokens are priced at the input rate; no discount is assumed.
+Prints totals and cost by model, by agent and purpose, per paper, and per
+paper and purpose, with reasoning tokens as a separate column and the prompt
+cache hit rate. Cost is computed from config/prices.json (USD per 1M tokens,
+cached prompt tokens at the cached rate, reasoning tokens inside completion
+tokens at the output rate). Rows whose deployment has no price are counted
+but left out of the cost, and the deployments are listed.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-import os
 import sys
 from collections import defaultdict
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-PRICE_VARS = ("RC_PRICE_INPUT_PER_M", "RC_PRICE_OUTPUT_PER_M", "RC_PRICE_EMBED_PER_M")
-COUNTERS = ("calls", "failed", "prompt", "completion", "reasoning", "cached")
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from src.core.prices import Prices, load_prices, row_cost  # noqa: E402
+
+COUNTERS = ("calls", "failed", "prompt", "cached", "completion", "reasoning", "cost_usd")
 
 
 def latest_run(runs_dir: Path) -> Path:
@@ -52,31 +55,59 @@ def is_embedding_row(row: dict, embed_model: str | None) -> bool:
     return "embedding" in (row.get("model") or "")
 
 
-def add(totals: dict, row: dict) -> None:
+def new_totals() -> dict:
+    return dict.fromkeys(COUNTERS, 0)
+
+
+def add(totals: dict, row: dict, cost: float | None) -> None:
     totals["calls"] += 1
     if row.get("status") != "ok":
         totals["failed"] += 1
     totals["prompt"] += row.get("prompt_tokens") or 0
+    totals["cached"] += row.get("cached_tokens") or 0
     totals["completion"] += row.get("completion_tokens") or 0
     totals["reasoning"] += row.get("reasoning_tokens") or 0
-    totals["cached"] += row.get("cached_tokens") or 0
+    totals["cost_usd"] += cost or 0.0
+
+
+def fmt(value) -> str:
+    return f"{value:.4f}" if isinstance(value, float) else str(value)
 
 
 def print_table(title: str, key_names: tuple[str, ...], groups: dict) -> None:
     print(f"\n{title}")
     header = [*key_names, *COUNTERS]
-    rows = [[*map(str, key), *(str(t[c]) for c in COUNTERS)] for key, t in sorted(groups.items())]
+    rows = [[*map(str, key), *(fmt(t[c]) for c in COUNTERS)] for key, t in sorted(groups.items())]
     widths = [max(len(h), *(len(r[i]) for r in rows)) if rows else len(h) for i, h in enumerate(header)]
     print("  ".join(h.ljust(w) for h, w in zip(header, widths)))
     for r in rows:
         print("  ".join(v.ljust(w) for v, w in zip(r, widths)))
 
 
-def prices() -> tuple[float, float, float] | None:
-    values = [os.environ.get(name) for name in PRICE_VARS]
-    if not all(values):
-        return None
-    return tuple(float(v) for v in values)  # type: ignore[return-value]
+def summarize(rows: list[dict], prices: Prices, embed_model: str | None) -> dict:
+    """Group rows and price them. Returns the grouped totals."""
+    groups: dict = {
+        "by_model": defaultdict(new_totals),
+        "by_agent_purpose": defaultdict(new_totals),
+        "by_paper": defaultdict(new_totals),
+        "by_paper_purpose": defaultdict(new_totals),
+    }
+    chat, embed, total = new_totals(), new_totals(), new_totals()
+    unpriced: dict[str, int] = defaultdict(int)
+    for row in rows:
+        cost = row_cost(row, prices)
+        if cost is None:
+            unpriced[row.get("model") or "(none)"] += 1
+        paper = row.get("paper_id") or "(none)"
+        purpose = row.get("purpose") or "(none)"
+        add(groups["by_model"][(row.get("model") or "(none)",)], row, cost)
+        add(groups["by_agent_purpose"][(row.get("agent") or "(none)", purpose)], row, cost)
+        add(groups["by_paper"][(paper,)], row, cost)
+        add(groups["by_paper_purpose"][(paper, purpose)], row, cost)
+        add(embed if is_embedding_row(row, embed_model) else chat, row, cost)
+        add(total, row, cost)
+    groups.update(chat=chat, embed=embed, total=total, unpriced=dict(unpriced))
+    return groups
 
 
 def main() -> None:
@@ -86,44 +117,26 @@ def main() -> None:
 
     run_dir = args.run_dir or latest_run(PROJECT_ROOT / "runs")
     rows = load_rows(run_dir)
-    embed_model = embedding_deployment(run_dir)
     print(f"Run: {run_dir.name}  rows: {len(rows)}")
 
-    def new() -> dict:
-        return dict.fromkeys(COUNTERS, 0)
+    s = summarize(rows, load_prices(), embedding_deployment(run_dir))
+    print_table("Totals by model", ("model",), s["by_model"])
+    print_table("Totals by agent and purpose", ("agent", "purpose"), s["by_agent_purpose"])
+    print_table("Totals per paper", ("paper_id",), s["by_paper"])
+    print_table("Totals per paper and purpose", ("paper_id", "purpose"), s["by_paper_purpose"])
 
-    by_apm: dict = defaultdict(new)
-    by_paper: dict = defaultdict(new)
-    by_paper_purpose: dict = defaultdict(new)
-    chat, embed = new(), new()
-    for row in rows:
-        paper = row.get("paper_id") or "(none)"
-        add(by_apm[(row.get("agent"), row.get("purpose"), row.get("model"))], row)
-        add(by_paper[(paper,)], row)
-        add(by_paper_purpose[(paper, row.get("purpose") or "(none)")], row)
-        add(embed if is_embedding_row(row, embed_model) else chat, row)
-
-    print_table("Totals by agent, purpose and model", ("agent", "purpose", "model"), by_apm)
-    print_table("Totals per paper", ("paper_id",), by_paper)
-    print_table("Totals per paper and purpose", ("paper_id", "purpose"), by_paper_purpose)
-
+    chat, embed, total = s["chat"], s["embed"], s["total"]
     rate = chat["cached"] / chat["prompt"] if chat["prompt"] else 0.0
     print(f"\nChat prompt tokens: {chat['prompt']}  cached: {chat['cached']}  cache hit rate: {rate:.1%}")
     print(f"Chat completion tokens: {chat['completion']}  of which reasoning: {chat['reasoning']}")
     print(f"Embedding tokens: {embed['prompt']}")
-
-    price = prices()
-    if price is None:
-        print("\nCost: not estimated (set " + ", ".join(PRICE_VARS) + ")")
-        return
-    p_in, p_out, p_embed = price
-    cost_in = chat["prompt"] * p_in / 1e6
-    cost_out = chat["completion"] * p_out / 1e6
-    cost_embed = embed["prompt"] * p_embed / 1e6
     print(
-        f"\nEstimated cost: input {cost_in:.4f}  output {cost_out:.4f}  "
-        f"embeddings {cost_embed:.4f}  total {cost_in + cost_out + cost_embed:.4f}"
+        f"Cost USD: chat {chat['cost_usd']:.4f}  embeddings {embed['cost_usd']:.4f}  "
+        f"total {total['cost_usd']:.4f}"
     )
+    if s["unpriced"]:
+        listed = ", ".join(f"{m} ({n} rows)" for m, n in sorted(s["unpriced"].items()))
+        print(f"No price in config/prices.json, cost not included: {listed}")
 
 
 if __name__ == "__main__":

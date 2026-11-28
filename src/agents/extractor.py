@@ -14,7 +14,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from src.agents.base_agent import BaseAgent, LLMResponseError
+from src.agents.base_agent import BaseAgent, BudgetExceededError, LLMResponseError
 from src.core.config import get_settings
 from src.graph.schema import Claim, Concept
 
@@ -154,6 +154,8 @@ class ExtractorAgent(BaseAgent):
                     purpose="extract_claims",
                     paper_id=paper_id,
                 )
+            except BudgetExceededError:
+                raise
             except Exception as exc:
                 logger.error(
                     "LLM call failed during extraction",
@@ -182,6 +184,8 @@ class ExtractorAgent(BaseAgent):
                         purpose="claim_embedding",
                         paper_id=paper_id,
                     )
+                except BudgetExceededError:
+                    raise
                 except Exception as exc:
                     logger.warning(
                         "Embedding generation failed; using empty vector",
@@ -214,6 +218,8 @@ class ExtractorAgent(BaseAgent):
                             purpose="concept_embedding",
                             paper_id=paper_id,
                         )
+                    except BudgetExceededError:
+                        raise
                     except Exception:
                         c_emb = []
                     concepts.append(Concept(id=c_id, name=c_name, embedding=c_emb))

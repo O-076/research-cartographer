@@ -16,7 +16,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from src.agents.base_agent import BaseAgent, LLMResponseError
+from src.agents.base_agent import BaseAgent, BudgetExceededError, LLMResponseError
 from src.core.config import get_settings
 from src.graph.graph_manager import GraphManager
 from src.graph.schema import Claim, Edge
@@ -170,6 +170,8 @@ class ComparatorAgent(BaseAgent):
                     purpose="compare_pairs",
                     paper_id=batch[0][0].paper_id,
                 )
+            except BudgetExceededError:
+                raise
             except Exception as exc:
                 err_msg = str(exc)
                 if hasattr(exc, "response") and exc.response is not None:
@@ -247,10 +249,20 @@ class ComparatorAgent(BaseAgent):
             batch = candidate_pairs[batch_start : batch_start + pairs_per_call]
             tasks.append(process_batch_with_sem(batch))
 
+        budget_error: BudgetExceededError | None = None
         for coro in asyncio.as_completed(tasks):
-            edges = await coro
+            # On a spend-cap stop, let batches already in flight finish and
+            # yield their edges; batches not started fail without sending.
+            try:
+                edges = await coro
+            except BudgetExceededError as exc:
+                budget_error = budget_error or exc
+                continue
             for edge in edges:
                 yield edge
+
+        if budget_error is not None:
+            raise budget_error
 
         logger.info("Comparator finished")
 

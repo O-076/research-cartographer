@@ -95,6 +95,9 @@ class Settings(BaseModel):
     # Run ledger
     run_label: str | None = None
     runs_dir: str = "runs"
+    # Spend cap in USD for one run (process). Unset means no cap. Checked
+    # before every chat and embedding request against the ledger total.
+    max_run_usd: float | None = None
 
     @field_validator("azure_openai_endpoint")
     @classmethod

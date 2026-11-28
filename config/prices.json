@@ -1,0 +1,24 @@
+{
+  "unit": "USD per 1M tokens",
+  "deployments": {
+    "gpt-5.4-mini": {
+      "input": 0.75,
+      "cached_input": 0.075,
+      "output": 4.50,
+      "source": "Microsoft Foundry pricing, Global Standard",
+      "checked": "2026-11-28"
+    },
+    "gpt-5.4-nano": {
+      "input": 0.20,
+      "cached_input": 0.02,
+      "output": 1.25,
+      "source": "Microsoft Foundry pricing, Global Standard",
+      "checked": "2026-11-28"
+    },
+    "text-embedding-3-large": {
+      "input": 0.13,
+      "source": "Microsoft Foundry pricing, Global Standard",
+      "checked": "2026-11-28"
+    }
+  }
+}
