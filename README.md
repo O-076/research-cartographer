@@ -36,7 +36,6 @@ Originally built for the Microsoft Agents League Hackathon 2026, Creative Apps t
 PDF upload
   -> Cartographer (pipeline orchestrator)
        -> PyMuPDF parsing + LLM metadata extraction
-       -> Foundry IQ knowledge base (chunk indexing)
        -> Extractor Agent (structured claim extraction)
        -> Comparator Agent (cross-paper edge detection)
        -> Gap Finder (open question discovery via OpenAlex)
@@ -45,13 +44,13 @@ PDF upload
   -> D3.js force-directed graph (frontend)
 ```
 
-The Cartographer runs the three sub-agents in sequence per paper. Each agent writes to Neo4j and emits delta events so the frontend updates as the pipeline progresses.
+The Cartographer runs the three sub-agents in sequence per paper as a plain `asyncio` pipeline. Each agent writes to Neo4j and emits delta events so the frontend updates as the pipeline progresses. Claim extraction is grounded in the text parsed from the uploaded PDFs.
 
 ---
 
 ## Microsoft IQ Integration
 
-**Foundry IQ** serves as the knowledge base for every agent query. Paper chunks are indexed on upload and all claim extraction, comparison, and gap-finding queries are grounded in the actual document content rather than generated from model memory. This is what keeps the reasoning accurate rather than associative.
+The codebase includes an Azure AI Foundry IQ integration: an uploader that indexes paper chunks into a Foundry IQ knowledge base, and a query method agents can use to retrieve grounded context. In the current pipeline this path is inactive: chunks come from the local PDF parser and Foundry IQ is not called at runtime. See `docs/ARCHITECTURE.md` for details.
 
 ---
 
@@ -59,23 +58,23 @@ The Cartographer runs the three sub-agents in sequence per paper. Each agent wri
 
 | Layer | Technology |
 |-------|-----------|
-| Knowledge base | Azure AI Foundry IQ |
-| LLM | Azure OpenAI (o4-mini) |
-| Embeddings | Azure OpenAI text-embedding-3-small |
+| Knowledge base | Azure AI Foundry IQ (integration present, inactive) |
+| LLM | Azure OpenAI (gpt-5.4-mini deployment) |
+| Embeddings | Azure OpenAI text-embedding-3-large |
 | Web grounding | OpenAlex API |
 | Graph database | Neo4j AuraDB |
 | Backend | FastAPI + asyncio + WebSockets |
 | PDF parsing | PyMuPDF + pdfplumber |
 | Frontend graph | D3.js v7 |
 | Document export | python-docx |
-| Deployment | Local / Azure Container Apps |
+| Deployment | Local |
 
 ---
 
 ## Getting Started
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/research-cartographer
+git clone https://github.com/O-076/research-cartographer
 cd research-cartographer
 cp .env.example .env
 # Fill in your credentials in .env - never commit this file
@@ -89,7 +88,7 @@ Open `http://localhost:8000`, upload a few PDFs on the same topic, and watch the
 
 See `.env.example` for the full list. You will need:
 
-- Azure AI Foundry IQ endpoint and key
+- Azure AI Foundry IQ endpoint, key and knowledge base ID (checked at startup)
 - Azure OpenAI endpoint, key, and deployment names
 - Neo4j AuraDB connection URI and credentials
 

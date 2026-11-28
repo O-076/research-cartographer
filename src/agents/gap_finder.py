@@ -2,7 +2,7 @@
 
 Analyse the full claim graph and identify research questions that the
 corpus does not yet answer. Novelty scores are evaluated using the free
-Semantic Scholar API for real web grounding.
+OpenAlex API for real web grounding.
 
 Output: ``AsyncGenerator[OpenQuestion, None]``
 """
@@ -220,7 +220,7 @@ class GapFinderAgent(BaseAgent):
         return prompt
 
     # ------------------------------------------------------------------
-    # Semantic Scholar novelty scorer (Web Grounding)
+    # OpenAlex novelty scorer (web grounding)
     # ------------------------------------------------------------------
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
@@ -228,7 +228,7 @@ class GapFinderAgent(BaseAgent):
         self._lock = asyncio.Lock()
 
     async def _compute_novelty_score(self, question: str) -> tuple[float, str]:
-        """Query Semantic Scholar to determine novelty of the research question.
+        """Query OpenAlex to determine novelty of the research question.
         
         Returns a tuple of (novelty_score, web_evidence).
         """
@@ -274,7 +274,7 @@ class GapFinderAgent(BaseAgent):
                             logger.warning(f"OpenAlex API returned {response.status_code}")
                             break
                 except Exception as exc:
-                    logger.error("Failed to query Semantic Scholar", extra={"error": str(exc)})
+                    logger.error("Failed to query OpenAlex", extra={"error": str(exc)})
                     break
             
         # Fallback if API fails

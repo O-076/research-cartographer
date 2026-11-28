@@ -1,8 +1,8 @@
 """Agent 1 - Claim Extractor.
 
-Given a ``paper_id``, query Foundry IQ for its chunks and use the LLM to
-extract structured, falsifiable claims. Each claim is enriched with a
-``text-embedding-3-large`` embedding before being yielded.
+Given a ``paper_id`` and its parsed chunks (or, if none are passed, chunks
+queried from Foundry IQ), use the LLM to extract structured, falsifiable
+claims. Each claim is enriched with an embedding before being yielded.
 
 Output: ``AsyncGenerator[Claim, None]``
 """

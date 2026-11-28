@@ -1,139 +1,81 @@
-# ⚠️ CHALLENGES.md: Known Hard Problems & Approaches
+# Design Decisions
 
-> This file documents the hard technical problems anticipated in this project.
-> AI agents: read this before attempting to solve any of these problems independently.
-> The approaches below are pre-decided (follow them).
+Hard technical problems in this project and how the code handles them. Values quoted here are the constants in the code at the time of writing; the code is the source of truth.
 
 ---
 
-## Challenge 1: Claim Deduplication Across Chunked Text
+## 1. Claim deduplication across chunks
 
-**Problem:** Papers are split into overlapping chunks. The same claim can appear in multiple chunks, leading to duplicate `Claim` nodes.
+**Problem:** Papers are split into overlapping chunks, so the same claim can be extracted twice.
 
-**Approach:**
-- After extracting claims from a chunk, compute embeddings for each
-- Before writing to Neo4j, query existing claims for the same paper
-- Skip if cosine similarity > 0.95 against any existing claim
-- Use `text-embedding-3-large` embeddings stored on each `Claim` node
+**Status:** Not implemented. Each extracted claim becomes a `Claim` node. A planned approach: embed each claim and skip it when cosine similarity against an existing claim of the same paper exceeds a threshold.
 
-**Do NOT:** Try to deduplicate with string matching (paraphrases will slip through).
+**Avoid:** String matching, which misses paraphrases.
 
 ---
 
-## Challenge 2: O(n²) Comparator Scaling
+## 2. Comparator scaling
 
-**Problem:** Comparing every claim against every other claim is quadratic. With 10 papers × 20 claims = 200 claims → 19,900 pairs. This is too expensive for real-time LLM comparison.
+**Problem:** Comparing every claim with every other claim is quadratic and too expensive for per-pair LLM calls.
 
-**Approach:**
-- Embedding pre-filter: only compare pairs with cosine similarity > 0.60
-- Batch the surviving pairs into groups of 10 for the LLM (ask it to compare multiple pairs in one prompt)
-- Cap Comparator runs at 500 LLM calls total (if exceeded, sample randomly)
-
-**Do NOT:** Try to compare all pairs with the LLM directly.
-
----
-
-## Challenge 3: WebSocket Connection Management
-
-**Problem:** FastAPI WebSocket connections die silently. Emitting to a dead connection throws an exception that can kill the emitter loop.
-
-**Approach:**
-- Wrap every `ws.send_text()` in try/except
-- Collect dead connections in a list
-- Remove dead connections after the emit loop (not during)
-- See `DeltaEmitter` in ARCHITECTURE.md for the exact pattern
-
-**Do NOT:** Remove connections during iteration (this causes index errors).
+**Decision** (`src/agents/comparator.py`):
+- Embedding pre-filter: only pairs with cosine similarity above `SIMILARITY_THRESHOLD` (0.35) reach the LLM.
+- Surviving pairs are batched, `_MAX_PAIRS_PER_CALL` (10) per prompt.
+- Total LLM calls are capped by `_MAX_LLM_CALLS` (500); concurrency is limited by an `asyncio.Semaphore`.
+- Edges weaker than `_MIN_EDGE_STRENGTH` are dropped.
 
 ---
 
-## Challenge 4: D3.js Simulation Jank on Live Updates
+## 3. WebSocket connection management
 
-**Problem:** Adding nodes/edges to a running D3.js force simulation causes the graph to jump and re-layout aggressively, which looks broken.
+**Problem:** WebSocket connections die silently, and sending to a dead one raises.
 
-**Approach:**
-- After every delta update, call `simulation.alpha(0.3).restart()` (do not use `1.0`)
-- New nodes enter at the position of their connected node (not random)
-- Use `simulation.alphaDecay(0.05)` for slower, smoother settling
-- Pin the Paper nodes at fixed positions (they're the anchors)
-
-**Do NOT:** Call `simulation.restart()` without setting alpha. It defaults to 1.0 and causes a full re-layout.
+**Decision** (`src/graph/delta_emitter.py`): every send is wrapped in try/except, dead connections are collected in a list during the loop and removed after it.
 
 ---
 
-## Challenge 5: Asynchronous Agent Orchestration
+## 4. D3.js layout stability on live updates
 
-**Problem:** Running multiple agents sequentially per paper, without blocking the FastAPI event loop, requires careful async task management.
+**Problem:** Adding nodes to a running force simulation makes the graph jump.
 
-**Resolution:**
-- Cartographer spawns sub-agents as async methods within a detached `asyncio.Task` (`asyncio.create_task(process_paper(...))`).
-- No complex external frameworks like Microsoft Agent Framework A2A were used; vanilla `asyncio` proved more reliable and easier to trace.
+**Decision** (`src/frontend/graph.js`): restart with `simulation.alpha(0.3).restart()` after a delta update, never a bare `restart()` (which defaults alpha to 1.0). `CONFIG.graph.alphaDecay` is 0.04 for slower settling. Nodes are pinned only while dragged.
 
 ---
 
-## Challenge 6: Foundry IQ Indexing Latency
+## 5. Asynchronous orchestration
 
-**Problem:** After uploading chunks to Foundry IQ, there's an indexing delay before they're queryable. Agents querying immediately after upload may get empty results.
+**Problem:** Running several agents per paper must not block the FastAPI event loop.
 
-**Approach:**
-- After upload, poll `GET /knowledge-base/{id}/status` until status is `ready`
-- Implement with exponential backoff: 2s, 4s, 8s, 16s, 32s, then fail
-- Show "Indexing paper..." status to the user via WebSocket event during this wait
-- This is normal and expected. Do not treat it as an error
+**Decision:** `POST /upload` starts the pipeline with `asyncio.create_task(...)`. The Cartographer calls the Extractor, Comparator and Gap Finder in sequence as async methods. No agent framework or agent-to-agent protocol is used; plain `asyncio` is easier to trace.
 
 ---
 
-## Challenge 7: Section Detection in PDFs
+## 6. Foundry IQ indexing latency
 
-**Problem:** Not all PDFs use standard section headers. Academic PDFs vary wildly in structure (two-column, no headers, scanned images).
+**Problem:** Chunks uploaded to Foundry IQ are not queryable until indexing finishes.
 
-**Approach:**
-- Attempt regex-based section detection first (common patterns: "Abstract", "1. Introduction", "Methods", "Results", etc.)
-- If section detection fails: use sliding window chunks with `section="unknown"`
-- Never fail hard: a paper without section metadata is still valid
-- For image-based/scanned PDFs: log a warning and skip (out of scope)
+**Decision:** `src/ingestion/foundry_uploader.py` polls index status with backoff `DEFAULT_INDEXING_BACKOFF_SECONDS` (2, 4, 8, 16, 32 s). The current pipeline does not construct the uploader, so this path is inactive; see `docs/ROADMAP.md`.
 
 ---
 
-## Challenge 8: LLM Hallucination in Claim Extraction
+## 7. Section detection in PDFs
 
-**Problem:** The Extractor LLM may invent claims not actually in the paper.
+**Problem:** Academic PDFs vary in structure (two-column, no headers, scanned).
 
-**Approach:**
-- Always include the source chunk text in the claim object
-- Before writing, verify: does the claim text appear semantically in the source chunk? (embedding similarity check)
-- Discard claims with source similarity < 0.50
-- Surface `confidence` score in the UI side panel so users can see low-confidence claims
+**Decision** (`src/ingestion/pdf_parser.py`): try header-based section detection, fall back to sliding-window chunks with section `unknown`. A paper without section metadata is still valid. Parsing uses PyMuPDF and falls back to pdfplumber; if both yield less than `MIN_EXTRACTED_TEXT_CHARS` of text (scanned or empty PDFs), no chunks are generated.
 
 ---
 
-## Challenge 9: Neo4j AuraDB Free Tier Limits
+## 8. Hallucinated claims
 
-**Problem:** AuraDB free tier has node/relationship limits (~200k nodes, 2.5GB).
+**Problem:** The extraction LLM may invent claims that are not in the paper.
 
-**Reality:** We will never hit these limits in a hackathon demo. 10 papers × ~20 claims = 200 nodes. Completely fine.
-
-**If somehow exceeded:** Export to a local Neo4j Docker instance.
+**Decision:** each claim keeps its source chunk text (capped at 500 characters) and a `confidence` score shown in the side panel. A source-similarity check before writing is not implemented.
 
 ---
 
-## Challenge 10: Demo Video Quality
+## 9. External API rate limits
 
-**Problem:** The demo only works well if the graph animation is visually compelling. A laggy, unstyled graph kills the presentation score.
+**Problem:** The free Semantic Scholar API rate-limited requests from shared cloud IPs, causing constant `429` errors in the Gap Finder.
 
-**Approach:**
-- Use a dark background (graphs look dramatically better on dark)
-- Use the exact color scheme defined in AGENTS.md
-- Record with OBS or similar at 1080p 60fps
-- Use real papers from the same domain (not random ones) so real contradictions and gaps will appear organically
-- Recommended domain for demo: **COVID-19 treatment papers** (many contradictions, well-known to judges) or **transformer architecture papers** (judges will recognize the concepts)
-
----
-
-## Challenge 11: API Rate Limits on Shared IPs
-
-**Problem:** The free Semantic Scholar API heavily rate-limits requests originating from shared cloud IPs (like those used in Hackathon cloud dev environments), resulting in constant `429 Too Many Requests` errors during Web Grounding.
-
-**Resolution:**
-- We migrated from Semantic Scholar to the **OpenAlex API** for the Gap Finder agent.
-- OpenAlex provides a highly generous "polite pool" (via a `mailto` parameter) that completely bypassed the IP rate-limiting issues while providing identical (and often superior) web grounding metadata.
+**Decision:** the Gap Finder uses the OpenAlex API (`src/agents/gap_finder.py`), which offers a polite pool via a `mailto` parameter. Requests retry on `429` with exponential backoff and fall back to an LLM estimate.

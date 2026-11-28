@@ -195,7 +195,7 @@ class BaseAgent:
         reraise=True,
     )
     async def get_embedding(self, text: str) -> list[float]:
-        """Generate a single embedding via Azure OpenAI text-embedding-3-large."""
+        """Generate a single embedding via the Azure OpenAI embedding deployment."""
         url = (
             f"{self._openai_endpoint}/openai/deployments/"
             f"{self._embedding_deployment}/embeddings"

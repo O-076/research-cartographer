@@ -1,8 +1,8 @@
-# ARCHITECTURE.md
+# Architecture
 
 ## System Overview
 
-Research Cartographer is a multi-agent pipeline that turns scientific PDFs into a live knowledge graph. Papers are parsed, chunked, and indexed in Azure AI Foundry IQ. Four agents then run in sequence: one extracts structured claims, one compares them against existing claims, and one identifies research gaps using OpenAlex. A fourth agent (the Cartographer) orchestrates the whole sequence and streams delta events over a WebSocket so the D3.js frontend can update the graph in real time.
+Research Cartographer is a multi-agent pipeline that turns scientific PDFs into a live knowledge graph. Papers are parsed and chunked locally. Four agents then run in sequence as a plain `asyncio` pipeline: one extracts structured claims, one compares them against existing claims, and one identifies research gaps using OpenAlex. A fourth agent (the Cartographer) orchestrates the whole sequence and streams delta events over a WebSocket so the D3.js frontend can update the graph in real time.
 
 Four additional agents handle interactive features triggered by user actions: consensus explanation, claim verification, thread tracing, and literature review generation.
 
@@ -15,7 +15,7 @@ src/
   agents/
     base_agent.py               # shared Azure OpenAI + Foundry IQ client, retry logic, JSON parsing
     cartographer.py              # pipeline orchestrator (Agent 4)
-    extractor.py                 # claim extraction from Foundry IQ chunks (Agent 1)
+    extractor.py                 # structured claim extraction from paper chunks (Agent 1)
     comparator.py                # cross-paper edge detection via embedding pre-filter + LLM (Agent 2)
     gap_finder.py                # open question discovery using OpenAlex (Agent 3)
     consensus_explainer.py       # generates qualitative consensus narratives
@@ -39,7 +39,7 @@ src/
     delta_emitter.py             # WebSocket pub/sub for graph change events
   ingestion/
     pdf_parser.py                # PyMuPDF + pdfplumber, section detection, token-based chunking
-    foundry_uploader.py          # uploads PaperChunk list to Foundry IQ knowledge base
+    foundry_uploader.py          # uploads PaperChunk list to Foundry IQ knowledge base (not wired in)
 ```
 
 ---
@@ -67,14 +67,18 @@ class PaperChunk:
 
 Takes a list of `PaperChunk` objects and uploads them as documents to the Foundry IQ knowledge base. Each document is tagged with `paper_id` and `section` metadata so agents can filter their queries (e.g., "all results-section chunks from paper X"). Waits for Foundry IQ indexing to complete before returning.
 
+### Foundry IQ status
+
+The Foundry IQ code path exists but is inactive in the current pipeline. `main.py` builds `CartographerAgent` without a `FoundryIQUploader`, so the upload step is skipped, and the Cartographer passes locally parsed chunks to the Extractor, so `query_foundry_iq()` is never called. `BaseAgent` still requires the three `AZURE_FOUNDRY_IQ_*` variables at startup.
+
 ---
 
 ## Agent Layer
 
 All agents inherit from `BaseAgent` (`base_agent.py`), which provides:
 
-- `chat_completion()` - Azure OpenAI chat with retry/backoff. Adapts automatically for o-series reasoning models (uses `developer` role, drops `temperature`, swaps `max_tokens` for `max_completion_tokens`).
-- `get_embedding()` / `get_embeddings_batch()` - Azure OpenAI embeddings via `text-embedding-3-small`.
+- `chat_completion()` - Azure OpenAI chat with retry/backoff, using the deployment in `AZURE_OPENAI_DEPLOYMENT` (currently `gpt-5.4-mini`).
+- `get_embedding()` / `get_embeddings_batch()` - Azure OpenAI embeddings, using the deployment in `AZURE_OPENAI_EMBEDDING_DEPLOYMENT` (currently `text-embedding-3-large`).
 - `query_foundry_iq()` - Foundry IQ knowledge base query with optional paper_id/section filters.
 - `parse_json_response()` / `parse_json_list()` - strips markdown fences, parses JSON, validates against Pydantic models.
 - `cosine_similarity()` - numpy-free dot-product implementation.
@@ -89,7 +93,7 @@ Orchestrates the pipeline as a single async method `process_paper()`. Steps:
 1. Create Paper node in Neo4j
 2. Parse PDF into chunks
 3. Extract metadata (title, authors, year, abstract) from the first few chunks via LLM
-4. Upload chunks to Foundry IQ
+4. Upload chunks to Foundry IQ (skipped when no uploader is configured, which is the current default)
 5. Run Extractor
 6. Run Comparator against all existing claims
 7. Run Gap Finder against the full claim set
@@ -100,10 +104,10 @@ Tracks per-paper state through: `QUEUED -> EXTRACTING -> CLAIMS_READY -> COMPARI
 Sub-agents are lazily instantiated and reused across papers.
 
 **Extractor (`extractor.py`)**
-Queries Foundry IQ for each section type (results, methods, discussion, intro, abstract), sends the retrieved chunks to the LLM with a structured extraction prompt, and yields `Claim` + `Concept` objects. Each claim gets an embedding. Claims with >0.95 cosine similarity to an existing claim from the same paper are skipped (deduplication of overlapping chunks).
+Receives the parsed chunks from the Cartographer, sends them in batches to the LLM with a structured extraction prompt, and yields `Claim` + `Concept` objects. Each claim gets an embedding. If called without chunks, it falls back to querying Foundry IQ per section type. Claims are not deduplicated (see `docs/DECISIONS.md`).
 
 **Comparator (`comparator.py`)**
-Compares new claims against all existing claims from other papers. Uses a cosine similarity pre-filter (threshold 0.60) to avoid sending every pair to the LLM. Candidate pairs are classified into: `supports`, `contradicts`, `extends`, `replicates`, `refines`, or `none`. Edges are written to Neo4j with a strength score and reasoning text.
+Compares new claims against all existing claims from other papers. Uses a cosine similarity pre-filter (`SIMILARITY_THRESHOLD`, 0.35) to avoid sending every pair to the LLM. Candidate pairs are classified into: `supports`, `contradicts`, `extends`, `replicates`, `refines`, or `none`. Edges are written to Neo4j with a strength score and reasoning text.
 
 **Gap Finder (`gap_finder.py`)**
 Takes all claims in the graph, prompts the LLM to identify open research questions, then scores novelty by querying the OpenAlex API. Questions with high novelty scores are written as `OpenQuestion` nodes linked to their related claims.
@@ -250,11 +254,9 @@ OpenQuestion:  #F3F4F6 (light gray)
 
 All values in `.env` (gitignored). See `.env.example` for the full list.
 
-Required:
+All required (the app fails at startup without them):
 - `AZURE_FOUNDRY_IQ_ENDPOINT`, `AZURE_FOUNDRY_IQ_KEY`, `AZURE_FOUNDRY_IQ_KB_ID`
 - `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_KEY`, `AZURE_OPENAI_DEPLOYMENT`, `AZURE_OPENAI_EMBEDDING_DEPLOYMENT`
 - `NEO4J_URI`, `NEO4J_USERNAME`, `NEO4J_PASSWORD`
 
-Optional:
-- `APP_HOST` (default `0.0.0.0`), `APP_PORT` (default `8000`), `LOG_LEVEL` (default `INFO`)
-- `EMBEDDING_SIMILARITY_THRESHOLD` (default `0.60`), `CLAIM_DEDUP_THRESHOLD` (default `0.95`)
+Thresholds, limits, host, port and log level are constants in code, not environment variables.

@@ -1,4 +1,4 @@
-"""Agent 4 - Cartographer (A2A Orchestrator).
+"""Agent 4 - Cartographer (asyncio pipeline orchestrator).
 
 Coordinates the full ingestion pipeline:
 
@@ -38,7 +38,7 @@ logger = logging.getLogger(__name__)
 
 
 class CartographerAgent(BaseAgent):
-    """A2A orchestrator that drives the full paper-processing pipeline.
+    """Asyncio orchestrator that drives the full paper-processing pipeline.
 
     Usage::
 
