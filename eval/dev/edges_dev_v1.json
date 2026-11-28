@@ -1,0 +1,1777 @@
+{
+ "name": "edges_dev_v1",
+ "created": "2026-11-28",
+ "source_run": "20261128T105839Z-baseline-v091",
+ "sampling": {
+  "seed": 2026,
+  "plan": {
+   "SUPPORTS": 25,
+   "CONTRADICTS": 20,
+   "EXTENDS": 10,
+   "REFINES": 10,
+   "REPLICATES": 5
+  },
+  "stratum_totals": {
+   "SUPPORTS": 3655,
+   "EXTENDS": 455,
+   "REFINES": 403,
+   "CONTRADICTS": 149,
+   "REPLICATES": 23
+  }
+ },
+ "labels": "Two LLM judges (Claude Sonnet, Claude Opus) with third-model adjudication of disagreements. gold_relations lists every accepted relation type; NONE means no relation. gold_direction is set only where the judges accepted the baseline direction.",
+ "use": "Development set only. Do not copy any pair, claim or label into a prompt. Final results come from a new sample of the final run.",
+ "pairs": [
+  {
+   "item": "E01",
+   "stratum": "SUPPORTS",
+   "claim_a": {
+    "id": "af301b02-86a9-479d-8f16-d6478f9eccc0",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "finding",
+    "section": "intro",
+    "text": "When trained for longer over additional data, the model achieves a score of 88.5 on the public GLUE leaderboard."
+   },
+   "claim_b": {
+    "id": "b57fb91b-e2d1-41ec-8e34-4414fe860eb5",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "finding",
+    "section": "intro",
+    "text": "An ablation study shows that removing the next sentence prediction objective lowers performance on MNLI, QNLI, MRPC, SST-2, and SQuAD compared with full BERTBASE."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "SUPPORTS",
+   "baseline_strength": 0.41,
+   "label_note": null
+  },
+  {
+   "item": "E02",
+   "stratum": "SUPPORTS",
+   "claim_a": {
+    "id": "a779ce70-c67f-4e13-8895-5c295fb3f6a7",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "method",
+    "section": "methods",
+    "text": "For SQuAD V1.1, the span prediction method from BERT is used."
+   },
+   "claim_b": {
+    "id": "859187b0-6d1c-4e41-90cc-4b24cd80b066",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "method",
+    "section": "discussion",
+    "text": "The dropout probability during BERT fine-tuning was always kept at 0.1."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "SUPPORTS",
+   "baseline_strength": 0.33,
+   "label_note": null
+  },
+  {
+   "item": "E03",
+   "stratum": "SUPPORTS",
+   "claim_a": {
+    "id": "116d90fc-5013-49ac-a8f4-3d8a8f10a9fe",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "finding",
+    "section": "discussion",
+    "text": "RoBERTa achieves state-of-the-art results on GLUE without multi-task fine-tuning."
+   },
+   "claim_b": {
+    "id": "aae7d3d4-b195-430a-bac2-9fa3910b728a",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "method",
+    "section": "intro",
+    "text": "BERT fine-tuning is done end-to-end by plugging task-specific inputs and outputs into the model and updating all parameters."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "SUPPORTS",
+   "baseline_strength": 0.58,
+   "label_note": null
+  },
+  {
+   "item": "E04",
+   "stratum": "SUPPORTS",
+   "claim_a": {
+    "id": "a3ea7653-2321-412f-a336-5cac7a6bcafd",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "method",
+    "section": "results",
+    "text": "The original BERT model is trained with an auxiliary Next Sentence Prediction loss to predict whether two document segments come from the same document or from distinct documents."
+   },
+   "claim_b": {
+    "id": "81820062-40e0-422f-aafa-d709ff62dcb6",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "finding",
+    "section": "intro",
+    "text": "A left-to-right language model without next sentence prediction performs worse than a masked language model on all evaluated tasks, with large drops on MRPC and SQuAD."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "SUPPORTS",
+   "baseline_strength": 0.43,
+   "label_note": null
+  },
+  {
+   "item": "E05",
+   "stratum": "SUPPORTS",
+   "claim_a": {
+    "id": "16b41df7-0845-4f31-95ac-1275f1856cc2",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "finding",
+    "section": "discussion",
+    "text": "Pretraining RoBERTaLARGE longer for 500k steps improves development scores to 90.2 on MNLI, 94.7 on QNLI, 92.2 on QQP, 86.6 on RTE, 96.4 on SST, 90.9 on MRPC, 68.0 on CoLA, and 92.4 on STS."
+   },
+   "claim_b": {
+    "id": "81820062-40e0-422f-aafa-d709ff62dcb6",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "finding",
+    "section": "intro",
+    "text": "A left-to-right language model without next sentence prediction performs worse than a masked language model on all evaluated tasks, with large drops on MRPC and SQuAD."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "SUPPORTS",
+   "baseline_strength": 0.41,
+   "label_note": null
+  },
+  {
+   "item": "E06",
+   "stratum": "SUPPORTS",
+   "claim_a": {
+    "id": "3f4f955d-fdde-4f05-8a29-8e2994ee8ee4",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "method",
+    "section": "intro",
+    "text": "BERT is first pretrained on a large unlabeled text corpus and subsequently fine-tuned using end-task labeled data."
+   },
+   "claim_b": {
+    "id": "e668c868-6396-4977-afe8-e23451993886",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "finding",
+    "section": "intro",
+    "text": "BERTLARGE outperforms BERTBASE across all GLUE tasks, especially tasks with very little training data."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "SUPPORTS",
+   "baseline_strength": 0.52,
+   "label_note": null
+  },
+  {
+   "item": "E07",
+   "stratum": "SUPPORTS",
+   "claim_a": {
+    "id": "cd31003c-a7f3-4f84-a6ca-9d014bd6448d",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "finding",
+    "section": "results",
+    "text": "A static-masking reimplementation performs similarly to the original BERT model on the reported benchmarks."
+   },
+   "claim_b": {
+    "id": "1a670a40-f8a3-4657-8543-66233d130822",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "finding",
+    "section": "abstract",
+    "text": "BERT obtains new state-of-the-art results on eleven natural language processing tasks."
+   },
+   "gold_relations": [
+    "REPLICATES"
+   ],
+   "gold_direction": null,
+   "baseline_type": "SUPPORTS",
+   "baseline_strength": 0.33,
+   "label_note": "Judges disagreed (Sonnet: Should be none; Opus: Wrong type). Adjudicated by a third model."
+  },
+  {
+   "item": "E08",
+   "stratum": "SUPPORTS",
+   "claim_a": {
+    "id": "cf01778d-5dc5-4f69-b572-f2fc3c7b30aa",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "finding",
+    "section": "intro",
+    "text": "Self-training methods such as ELMo, GPT, BERT, XLM, and XLNet have brought significant performance gains."
+   },
+   "claim_b": {
+    "id": "26cde496-151e-4db6-b0da-a28efca9da83",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "method",
+    "section": "intro",
+    "text": "BERT uses a shallow concatenation of independently trained left-to-right and right-to-left language models in contrast to ELMo."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "SUPPORTS",
+   "baseline_strength": 0.41,
+   "label_note": null
+  },
+  {
+   "item": "E09",
+   "stratum": "SUPPORTS",
+   "claim_a": {
+    "id": "16b41df7-0845-4f31-95ac-1275f1856cc2",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "finding",
+    "section": "discussion",
+    "text": "Pretraining RoBERTaLARGE longer for 500k steps improves development scores to 90.2 on MNLI, 94.7 on QNLI, 92.2 on QQP, 86.6 on RTE, 96.4 on SST, 90.9 on MRPC, 68.0 on CoLA, and 92.4 on STS."
+   },
+   "claim_b": {
+    "id": "74412ee9-5593-4382-a312-7d485bd3d91a",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "finding",
+    "section": "intro",
+    "text": "Unidirectional language model restrictions are sub-optimal for sentence-level tasks and can be very harmful for token-level tasks such as question answering."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "SUPPORTS",
+   "baseline_strength": 0.69,
+   "label_note": null
+  },
+  {
+   "item": "E10",
+   "stratum": "SUPPORTS",
+   "claim_a": {
+    "id": "7360810a-14c8-4a49-b187-23434cb5fb70",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "finding",
+    "section": "discussion",
+    "text": "Adding additional data improves RoBERTaLARGE development scores to 89.3 on MNLI, 94.0 on QNLI, 92.0 on QQP, 82.7 on RTE, 95.6 on SST, 91.4 on MRPC, 66.1 on CoLA, and 92.2 on STS."
+   },
+   "claim_b": {
+    "id": "f26a94f1-544b-4cf0-a0e3-37253c7f471b",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "finding",
+    "section": "intro",
+    "text": "BERTLARGE achieves a GLUE leaderboard score of 80.5 compared with 72.8 for OpenAI GPT at the time of writing."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "SUPPORTS",
+   "baseline_strength": 0.46,
+   "label_note": null
+  },
+  {
+   "item": "E11",
+   "stratum": "SUPPORTS",
+   "claim_a": {
+    "id": "378f3806-5639-4892-a532-159352a16cc3",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "assumption",
+    "section": "intro",
+    "text": "Training separate left-to-right and right-to-left models and concatenating their token representations is strictly less powerful than a deep bidirectional model because it cannot use both left and right context at every layer."
+   },
+   "claim_b": {
+    "id": "0facffd5-9774-4e16-9914-ba4238201509",
+    "paper": "Attention Is All You Need",
+    "type": "method",
+    "section": "intro",
+    "text": "In encoder self-attention, each position can attend to all positions in the previous encoder layer."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "SUPPORTS",
+   "baseline_strength": 0.53,
+   "label_note": null
+  },
+  {
+   "item": "E12",
+   "stratum": "SUPPORTS",
+   "claim_a": {
+    "id": "2b0cf5e4-3dd2-4a2a-9a9f-518aaa6fca70",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "method",
+    "section": "methods",
+    "text": "The models are pretrained with sequences of at most 512 tokens."
+   },
+   "claim_b": {
+    "id": "5904b178-98c0-4936-b950-cc76cb1a6ed1",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "method",
+    "section": "intro",
+    "text": "For SWAG fine-tuning, BERT constructs four input sequences, one for each candidate continuation."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "SUPPORTS",
+   "baseline_strength": 0.7,
+   "label_note": null
+  },
+  {
+   "item": "E13",
+   "stratum": "SUPPORTS",
+   "claim_a": {
+    "id": "a779ce70-c67f-4e13-8895-5c295fb3f6a7",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "method",
+    "section": "methods",
+    "text": "For SQuAD V1.1, the span prediction method from BERT is used."
+   },
+   "claim_b": {
+    "id": "c79a9329-587d-4c68-8e6d-d20a187ad32f",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "method",
+    "section": "intro",
+    "text": "BERT also uses a next sentence prediction task that jointly pre-trains text-pair representations."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "SUPPORTS",
+   "baseline_strength": 0.52,
+   "label_note": null
+  },
+  {
+   "item": "E14",
+   "stratum": "SUPPORTS",
+   "claim_a": {
+    "id": "377d99db-3ea4-475e-9c10-49676071ca7e",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "finding",
+    "section": "intro",
+    "text": "The model establishes a new state-of-the-art on MNLI, QNLI, RTE, and STS-B."
+   },
+   "claim_b": {
+    "id": "4ca298c4-0d11-408c-a0bf-1019efd6530f",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "finding",
+    "section": "results",
+    "text": "A masking strategy of 80% MASK, 0% SAME, and 20% RND yields MNLI development accuracy 84.1, NER fine-tuning accuracy 95.2, and NER feature-based accuracy 94.6."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "SUPPORTS",
+   "baseline_strength": 0.36,
+   "label_note": null
+  },
+  {
+   "item": "E15",
+   "stratum": "SUPPORTS",
+   "claim_a": {
+    "id": "1d0e8892-10a3-4bcb-9ecb-3037938791f5",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "finding",
+    "section": "abstract",
+    "text": "Careful comparison between different language model pretraining approaches is challenging because training is computationally expensive, often uses private datasets of different sizes, and hyperparameter choices significantly affect final results."
+   },
+   "claim_b": {
+    "id": "0dfbe676-863c-4620-85ab-f656a40472bc",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "finding",
+    "section": "intro",
+    "text": "Language model pre-training has been shown to be effective for improving many natural language processing tasks."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "SUPPORTS",
+   "baseline_strength": 0.67,
+   "label_note": null
+  },
+  {
+   "item": "E16",
+   "stratum": "SUPPORTS",
+   "claim_a": {
+    "id": "4e423952-d85d-4d4b-a985-f72f258e7081",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "finding",
+    "section": "intro",
+    "text": "The model matches state-of-the-art results on SQuAD and RACE."
+   },
+   "claim_b": {
+    "id": "0dfbe676-863c-4620-85ab-f656a40472bc",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "finding",
+    "section": "intro",
+    "text": "Language model pre-training has been shown to be effective for improving many natural language processing tasks."
+   },
+   "gold_relations": [
+    "SUPPORTS"
+   ],
+   "gold_direction": "a_to_b",
+   "baseline_type": "SUPPORTS",
+   "baseline_strength": 0.56,
+   "label_note": null
+  },
+  {
+   "item": "E17",
+   "stratum": "SUPPORTS",
+   "claim_a": {
+    "id": "72402766-115c-4289-989c-ecb98f24930b",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "finding",
+    "section": "abstract",
+    "text": "Language model pretraining has led to significant performance gains."
+   },
+   "claim_b": {
+    "id": "e668c868-6396-4977-afe8-e23451993886",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "finding",
+    "section": "intro",
+    "text": "BERTLARGE outperforms BERTBASE across all GLUE tasks, especially tasks with very little training data."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "SUPPORTS",
+   "baseline_strength": 0.84,
+   "label_note": null
+  },
+  {
+   "item": "E18",
+   "stratum": "SUPPORTS",
+   "claim_a": {
+    "id": "cd31003c-a7f3-4f84-a6ca-9d014bd6448d",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "finding",
+    "section": "results",
+    "text": "A static-masking reimplementation performs similarly to the original BERT model on the reported benchmarks."
+   },
+   "claim_b": {
+    "id": "52b295c1-ae30-4a15-a92c-070e628b8cc6",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "limitation",
+    "section": "intro",
+    "text": "Current techniques restrict the power of pre-trained representations, especially for fine-tuning approaches."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "SUPPORTS",
+   "baseline_strength": 0.55,
+   "label_note": null
+  },
+  {
+   "item": "E19",
+   "stratum": "SUPPORTS",
+   "claim_a": {
+    "id": "f7ba1113-7644-429b-a1c1-461416d9e6bb",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "method",
+    "section": "results",
+    "text": "The authors use dynamic masking for the remainder of the experiments because of its performance and efficiency benefits."
+   },
+   "claim_b": {
+    "id": "540786fd-79d8-4a04-ba24-b5d3033151c3",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "finding",
+    "section": "results",
+    "text": "Using only the RND strategy performs much worse than the paper's masking strategy."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "SUPPORTS",
+   "baseline_strength": 0.71,
+   "label_note": null
+  },
+  {
+   "item": "E20",
+   "stratum": "SUPPORTS",
+   "claim_a": {
+    "id": "7d1aab4b-f405-4a50-9636-4828b1bb92f2",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "method",
+    "section": "intro",
+    "text": "BERT trains with a dropout of 0.1 on all layers and attention weights and uses a GELU activation function."
+   },
+   "claim_b": {
+    "id": "bd0834c9-3b86-432e-8dce-ef95ec254236",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "finding",
+    "section": "intro",
+    "text": "Without TriviaQA fine-tuning data, BERT loses only 0.1 to 0.4 F1 on SQuAD v1.1 while still outperforming existing systems by a wide margin."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "SUPPORTS",
+   "baseline_strength": 0.23,
+   "label_note": null
+  },
+  {
+   "item": "E21",
+   "stratum": "SUPPORTS",
+   "claim_a": {
+    "id": "2b57a3b8-3994-4ba9-b8d6-0fd8cc908e14",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "method",
+    "section": "intro",
+    "text": "The models are pretrained for 1,000,000 updates with minibatches containing 256 sequences of maximum length 512 tokens."
+   },
+   "claim_b": {
+    "id": "5483c553-a8d2-4384-a33f-906cd824003b",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "assumption",
+    "section": "intro",
+    "text": "BERT uses a document-level corpus rather than a shuffled sentence-level corpus in order to extract long contiguous sequences."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "SUPPORTS",
+   "baseline_strength": 0.68,
+   "label_note": null
+  },
+  {
+   "item": "E22",
+   "stratum": "SUPPORTS",
+   "claim_a": {
+    "id": "16b41df7-0845-4f31-95ac-1275f1856cc2",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "finding",
+    "section": "discussion",
+    "text": "Pretraining RoBERTaLARGE longer for 500k steps improves development scores to 90.2 on MNLI, 94.7 on QNLI, 92.2 on QQP, 86.6 on RTE, 96.4 on SST, 90.9 on MRPC, 68.0 on CoLA, and 92.4 on STS."
+   },
+   "claim_b": {
+    "id": "12914de6-3b09-4377-a08d-b5e58df0a75d",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "finding",
+    "section": "intro",
+    "text": "BERT obtains a 4.6% absolute accuracy improvement on MNLI."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "SUPPORTS",
+   "baseline_strength": 0.58,
+   "label_note": null
+  },
+  {
+   "item": "E23",
+   "stratum": "SUPPORTS",
+   "claim_a": {
+    "id": "245500a6-7165-4a2a-a455-4d87621717c4",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "method",
+    "section": "methods",
+    "text": "The finetuning procedure follows the original BERT paper."
+   },
+   "claim_b": {
+    "id": "871e1082-d80f-4591-827c-38b23140c569",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "method",
+    "section": "intro",
+    "text": "For CoNLL-2003 named entity recognition, the input to BERT uses a case-preserving WordPiece model and the maximal document context provided by the data."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "SUPPORTS",
+   "baseline_strength": 0.62,
+   "label_note": null
+  },
+  {
+   "item": "E24",
+   "stratum": "SUPPORTS",
+   "claim_a": {
+    "id": "f5ddd94d-d492-4938-b8fc-33117c4167d8",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "method",
+    "section": "intro",
+    "text": "The paper's modifications include dynamically changing the masking pattern applied to the training data."
+   },
+   "claim_b": {
+    "id": "c74c5f82-0f8e-4d6b-b6e0-9971b30ba55a",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "method",
+    "section": "results",
+    "text": "The ablation study on masking strategies reports development results for MNLI and NER using both fine-tuning and feature-based approaches for NER."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "SUPPORTS",
+   "baseline_strength": 0.63,
+   "label_note": null
+  },
+  {
+   "item": "E25",
+   "stratum": "SUPPORTS",
+   "claim_a": {
+    "id": "7ff3a23f-1798-44f6-8e25-67da6346ab84",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "method",
+    "section": "methods",
+    "text": "To avoid using the same mask for each training instance in every epoch, the training data was duplicated 10 times so each sequence was masked in 10 different ways over 40 epochs."
+   },
+   "claim_b": {
+    "id": "cdb29571-fabb-4d55-808c-945b24ef18cf",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "method",
+    "section": "discussion",
+    "text": "The purpose of keeping some masked tokens unchanged is to bias the representation toward the actual observed word."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "SUPPORTS",
+   "baseline_strength": 0.46,
+   "label_note": null
+  },
+  {
+   "item": "E26",
+   "stratum": "CONTRADICTS",
+   "claim_a": {
+    "id": "793dd9ed-addf-42f3-bb1e-bfb292c75489",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "finding",
+    "section": "results",
+    "text": "Training without the Next Sentence Prediction loss and using blocks of text from a single document outperforms the originally published BERTBASE results."
+   },
+   "claim_b": {
+    "id": "7fe1af01-bc37-4704-b381-e0f1cbc0eae5",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "method",
+    "section": "intro",
+    "text": "The final hidden vector C of the [CLS] token is used for next sentence prediction during pre-training."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "CONTRADICTS",
+   "baseline_strength": 0.73,
+   "label_note": null
+  },
+  {
+   "item": "E27",
+   "stratum": "CONTRADICTS",
+   "claim_a": {
+    "id": "a6652e67-4690-4ebb-aef9-f6282efb9c64",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "finding",
+    "section": "intro",
+    "text": "BERT was significantly undertrained."
+   },
+   "claim_b": {
+    "id": "12914de6-3b09-4377-a08d-b5e58df0a75d",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "finding",
+    "section": "intro",
+    "text": "BERT obtains a 4.6% absolute accuracy improvement on MNLI."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "CONTRADICTS",
+   "baseline_strength": 0.58,
+   "label_note": null
+  },
+  {
+   "item": "E28",
+   "stratum": "CONTRADICTS",
+   "claim_a": {
+    "id": "60c71a96-e860-4f52-8d17-7c965ef2cc24",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "finding",
+    "section": "intro",
+    "text": "Training is computationally expensive, which limits the amount of tuning that can be done."
+   },
+   "claim_b": {
+    "id": "3e2241d4-8439-4c88-900c-7f5db613bef9",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "finding",
+    "section": "discussion",
+    "text": "Fine-tuning BERT is typically very fast, so exhaustive search over the main fine-tuning hyperparameters is reasonable."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "CONTRADICTS",
+   "baseline_strength": 0.87,
+   "label_note": null
+  },
+  {
+   "item": "E29",
+   "stratum": "CONTRADICTS",
+   "claim_a": {
+    "id": "f66230af-c481-443f-83f0-f1038a5cf818",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "method",
+    "section": "discussion",
+    "text": "BERT representations are jointly conditioned on both left and right context in all layers."
+   },
+   "claim_b": {
+    "id": "d8cb4206-209c-43c2-ac65-bcbbb1950063",
+    "paper": "Attention Is All You Need",
+    "type": "method",
+    "section": "intro",
+    "text": "The output embeddings are offset by one position so that predictions at position i depend only on known outputs at positions less than i."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "CONTRADICTS",
+   "baseline_strength": 0.81,
+   "label_note": null
+  },
+  {
+   "item": "E30",
+   "stratum": "CONTRADICTS",
+   "claim_a": {
+    "id": "793dd9ed-addf-42f3-bb1e-bfb292c75489",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "finding",
+    "section": "results",
+    "text": "Training without the Next Sentence Prediction loss and using blocks of text from a single document outperforms the originally published BERTBASE results."
+   },
+   "claim_b": {
+    "id": "37d9091e-478a-4062-a440-0d54eed1d37d",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "method",
+    "section": "discussion",
+    "text": "BERT uses a bidirectional Transformer architecture, whereas OpenAI GPT uses a left-to-right Transformer and ELMo uses concatenated independently trained left-to-right and right-to-left LSTMs."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "CONTRADICTS",
+   "baseline_strength": 0.67,
+   "label_note": null
+  },
+  {
+   "item": "E31",
+   "stratum": "CONTRADICTS",
+   "claim_a": {
+    "id": "658e4c31-fb21-41b2-a63a-dbe53843313c",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "method",
+    "section": "intro",
+    "text": "The learning rate is warmed up over the first 10,000 steps to a peak value of 1e-4 and then linearly decayed."
+   },
+   "claim_b": {
+    "id": "bf4deef1-dec5-4b46-8b31-d42b66455b0b",
+    "paper": "Attention Is All You Need",
+    "type": "method",
+    "section": "intro",
+    "text": "The learning rate schedule increased linearly during the warmup period and then decayed proportionally to the inverse square root of the step number."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "CONTRADICTS",
+   "baseline_strength": 0.86,
+   "label_note": null
+  },
+  {
+   "item": "E32",
+   "stratum": "CONTRADICTS",
+   "claim_a": {
+    "id": "bd5b40e7-61a9-4001-8bc6-8e6fb14b2a0e",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "finding",
+    "section": "results",
+    "text": "Training RoBERTa on 160GB of text with additional datasets improves performance across all downstream tasks relative to training on BOOKS plus WIKI alone."
+   },
+   "claim_b": {
+    "id": "ca88d7ab-480e-49fb-906c-de6e1d66d038",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "finding",
+    "section": "intro",
+    "text": "Adding a randomly initialized BiLSTM on top of the left-to-right model without next sentence prediction hurts performance on the GLUE tasks."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "CONTRADICTS",
+   "baseline_strength": 0.52,
+   "label_note": null
+  },
+  {
+   "item": "E33",
+   "stratum": "CONTRADICTS",
+   "claim_a": {
+    "id": "936d77e4-2228-4283-9e0a-d81c0801e678",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "method",
+    "section": "results",
+    "text": "RoBERTa is the authors' configuration that aggregates the proposed BERT pretraining improvements and is trained with dynamic masking, FULL-SENTENCES without NSP loss, large mini-batches, and a larger byte-level BPE."
+   },
+   "claim_b": {
+    "id": "ae4733b4-9a26-46a9-bdde-69d5e606dd03",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "method",
+    "section": "discussion",
+    "text": "BERT pre-training samples two spans of text from the corpus, assigns the A embedding to the first span and the B embedding to the second span, and uses a 50% chance that the second span is the actual next sentence and a 50% chance that it is a random sentence for next sentence prediction."
+   },
+   "gold_relations": [
+    "EXTENDS",
+    "REFINES"
+   ],
+   "gold_direction": null,
+   "baseline_type": "CONTRADICTS",
+   "baseline_strength": 0.72,
+   "label_note": "Both judges: wrong type (Sonnet: extends; Opus: refines)."
+  },
+  {
+   "item": "E34",
+   "stratum": "CONTRADICTS",
+   "claim_a": {
+    "id": "30b6264a-3b22-485d-ab59-deae4c926cc7",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "finding",
+    "section": "results",
+    "text": "When controlling for training data, RoBERTa provides a large improvement over the originally reported BERTLARGE results."
+   },
+   "claim_b": {
+    "id": "12914de6-3b09-4377-a08d-b5e58df0a75d",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "finding",
+    "section": "intro",
+    "text": "BERT obtains a 4.6% absolute accuracy improvement on MNLI."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "CONTRADICTS",
+   "baseline_strength": 0.66,
+   "label_note": null
+  },
+  {
+   "item": "E35",
+   "stratum": "CONTRADICTS",
+   "claim_a": {
+    "id": "28c3b7dd-da9c-45b7-975c-f9e93ffdc10a",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "finding",
+    "section": "results",
+    "text": "The masked language model pre-training objective converges slightly slower than left-to-right pre-training, but its absolute accuracy surpasses left-to-right almost immediately."
+   },
+   "claim_b": {
+    "id": "e9f9d162-3881-48c9-8675-84ad22cc1647",
+    "paper": "Attention Is All You Need",
+    "type": "finding",
+    "section": "intro",
+    "text": "Convolutional sequence models such as Extended Neural GPU, ByteNet, and ConvS2S compute hidden representations in parallel for all input and output positions."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "CONTRADICTS",
+   "baseline_strength": 0.34,
+   "label_note": null
+  },
+  {
+   "item": "E36",
+   "stratum": "CONTRADICTS",
+   "claim_a": {
+    "id": "35d14b4f-bcc1-4086-8ba9-a000255bfecb",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "method",
+    "section": "results",
+    "text": "For WNLI, RoBERTa uses spaCy to extract additional candidate noun phrases and trains the model to assign higher scores to positive referent phrases than to generated negative candidate phrases."
+   },
+   "claim_b": {
+    "id": "c75c6793-3624-4220-9a50-8cce7a69bceb",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "method",
+    "section": "results",
+    "text": "For the GLUE submission, the model always predicted the majority class on WNLI."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "CONTRADICTS",
+   "baseline_strength": 0.86,
+   "label_note": null
+  },
+  {
+   "item": "E37",
+   "stratum": "CONTRADICTS",
+   "claim_a": {
+    "id": "312d0dfb-bedd-4521-9cc5-352830045329",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "assumption",
+    "section": "intro",
+    "text": "The feature-based approach can be advantageous because some tasks are not easily represented by a Transformer encoder architecture and may require a task-specific model architecture."
+   },
+   "claim_b": {
+    "id": "7e933952-d823-4d8a-9a40-0005d03978b9",
+    "paper": "Attention Is All You Need",
+    "type": "finding",
+    "section": "results",
+    "text": "The base Transformer model surpassed all previously published models and ensembles on English-to-German at a fraction of the training cost."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "CONTRADICTS",
+   "baseline_strength": 0.27,
+   "label_note": null
+  },
+  {
+   "item": "E38",
+   "stratum": "CONTRADICTS",
+   "claim_a": {
+    "id": "7360810a-14c8-4a49-b187-23434cb5fb70",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "finding",
+    "section": "discussion",
+    "text": "Adding additional data improves RoBERTaLARGE development scores to 89.3 on MNLI, 94.0 on QNLI, 92.0 on QQP, 82.7 on RTE, 95.6 on SST, 91.4 on MRPC, 66.1 on CoLA, and 92.2 on STS."
+   },
+   "claim_b": {
+    "id": "ca88d7ab-480e-49fb-906c-de6e1d66d038",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "finding",
+    "section": "intro",
+    "text": "Adding a randomly initialized BiLSTM on top of the left-to-right model without next sentence prediction hurts performance on the GLUE tasks."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "CONTRADICTS",
+   "baseline_strength": 0.29,
+   "label_note": null
+  },
+  {
+   "item": "E39",
+   "stratum": "CONTRADICTS",
+   "claim_a": {
+    "id": "3db5cec5-28d7-4f6b-9af1-dbb1e3d5bd94",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "finding",
+    "section": "results",
+    "text": "Removing the Next Sentence Prediction loss matches or slightly improves downstream task performance."
+   },
+   "claim_b": {
+    "id": "2bb56e01-6b73-4263-b31b-2ac68f4570c2",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "finding",
+    "section": "intro",
+    "text": "Removing the next sentence prediction task significantly hurts performance on QNLI, MNLI, and SQuAD 1.1 when using the BERTBASE architecture."
+   },
+   "gold_relations": [
+    "CONTRADICTS"
+   ],
+   "gold_direction": "a_to_b",
+   "baseline_type": "CONTRADICTS",
+   "baseline_strength": 0.97,
+   "label_note": null
+  },
+  {
+   "item": "E40",
+   "stratum": "CONTRADICTS",
+   "claim_a": {
+    "id": "c6ec2f65-296c-4464-9e86-98164a11acf7",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "finding",
+    "section": "results",
+    "text": "RoBERTa achieves state-of-the-art results on 4 of 9 GLUE test tasks and the highest average score to date in the ensemble setting."
+   },
+   "claim_b": {
+    "id": "8899fc14-71f6-436c-81b8-dd1e2a29e751",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "finding",
+    "section": "intro",
+    "text": "BERTBASE and BERTLARGE achieve average accuracy improvements of 4.5% and 7.0% respectively over the prior state of the art on GLUE."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "CONTRADICTS",
+   "baseline_strength": 0.68,
+   "label_note": null
+  },
+  {
+   "item": "E41",
+   "stratum": "CONTRADICTS",
+   "claim_a": {
+    "id": "7c20ce39-7c10-4944-8333-0a153e04aa8d",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "method",
+    "section": "discussion",
+    "text": "BERT pre-training used Adam with learning rate 1e-4, β1 = 0.9, β2 = 0.999, L2 weight decay of 0.01, 10,000 warmup steps, linear learning-rate decay, dropout probability 0.1, and gelu activations."
+   },
+   "claim_b": {
+    "id": "f0415875-3f1f-4b0f-8464-aa9910bdf619",
+    "paper": "Attention Is All You Need",
+    "type": "method",
+    "section": "intro",
+    "text": "The number of warmup steps was 4000."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "CONTRADICTS",
+   "baseline_strength": 0.93,
+   "label_note": null
+  },
+  {
+   "item": "E42",
+   "stratum": "CONTRADICTS",
+   "claim_a": {
+    "id": "c6ec2f65-296c-4464-9e86-98164a11acf7",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "finding",
+    "section": "results",
+    "text": "RoBERTa achieves state-of-the-art results on 4 of 9 GLUE test tasks and the highest average score to date in the ensemble setting."
+   },
+   "claim_b": {
+    "id": "1777eb1e-7ae7-4dbc-b2d1-774039d49d89",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "finding",
+    "section": "intro",
+    "text": "BERTBASE and BERTLARGE outperform all compared systems on all GLUE tasks by a substantial margin."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "CONTRADICTS",
+   "baseline_strength": 0.75,
+   "label_note": null
+  },
+  {
+   "item": "E43",
+   "stratum": "CONTRADICTS",
+   "claim_a": {
+    "id": "5989934d-dc88-4e83-878c-501d258340db",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "finding",
+    "section": "results",
+    "text": "The 300K-step and 500K-step RoBERTa models outperform XLNetLARGE across most tasks."
+   },
+   "claim_b": {
+    "id": "ca88d7ab-480e-49fb-906c-de6e1d66d038",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "finding",
+    "section": "intro",
+    "text": "Adding a randomly initialized BiLSTM on top of the left-to-right model without next sentence prediction hurts performance on the GLUE tasks."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "CONTRADICTS",
+   "baseline_strength": 0.21,
+   "label_note": null
+  },
+  {
+   "item": "E44",
+   "stratum": "CONTRADICTS",
+   "claim_a": {
+    "id": "1821366a-a963-4ea9-8704-15f109a135f2",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "finding",
+    "section": "discussion",
+    "text": "The masked language model converges slightly slower than the left-to-right model, but it begins to outperform the left-to-right model almost immediately in absolute accuracy."
+   },
+   "claim_b": {
+    "id": "a5d1e8a3-1a11-4011-acbc-a3ef23c38da2",
+    "paper": "Attention Is All You Need",
+    "type": "method",
+    "section": "intro",
+    "text": "Recurrent models compute hidden states sequentially as each hidden state depends on the previous hidden state and the input at the current position."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "CONTRADICTS",
+   "baseline_strength": 0.19,
+   "label_note": null
+  },
+  {
+   "item": "E45",
+   "stratum": "CONTRADICTS",
+   "claim_a": {
+    "id": "aa8ff438-467d-424e-a07d-a99f6fa8712a",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "method",
+    "section": "intro",
+    "text": "The next sentence prediction objective was designed to improve performance on downstream tasks such as natural language inference."
+   },
+   "claim_b": {
+    "id": "a2288bf7-838d-4c1d-985e-95662f1220fa",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "finding",
+    "section": "intro",
+    "text": "Adding a randomly initialized BiLSTM on top of the left-to-right model without next sentence prediction significantly improves SQuAD results but remains far worse than pretrained bidirectional models."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "CONTRADICTS",
+   "baseline_strength": 0.74,
+   "label_note": null
+  },
+  {
+   "item": "E46",
+   "stratum": "EXTENDS",
+   "claim_a": {
+    "id": "694282f2-05a2-4189-8062-08af8fc98ee4",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "method",
+    "section": "intro",
+    "text": "BERT uses the transformer architecture with L layers, A self-attention heads, and hidden dimension H."
+   },
+   "claim_b": {
+    "id": "cbd37de0-5be7-452c-a89d-35f74d61fc64",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "finding",
+    "section": "abstract",
+    "text": "A pre-trained BERT model can be fine-tuned with just one additional output layer to create state-of-the-art models for a wide range of tasks without substantial task-specific architecture modifications."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "EXTENDS",
+   "baseline_strength": 0.63,
+   "label_note": null
+  },
+  {
+   "item": "E47",
+   "stratum": "EXTENDS",
+   "claim_a": {
+    "id": "38a94ab3-9abc-4b51-b8fd-0b9b539024c1",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "finding",
+    "section": "intro",
+    "text": "The best feature-based method for CoNLL-2003 named entity recognition concatenates token representations from the top four hidden layers of the pretrained Transformer."
+   },
+   "claim_b": {
+    "id": "9b2586e6-bb46-46f5-bf4f-8208f265e1db",
+    "paper": "Attention Is All You Need",
+    "type": "method",
+    "section": "intro",
+    "text": "The Transformer is presented as the first transduction model that relies entirely on self-attention to compute input and output representations without sequence-aligned recurrent neural networks or convolutions."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "EXTENDS",
+   "baseline_strength": 0.36,
+   "label_note": "Judges disagreed (Sonnet: Should be none; Opus: Correct). Adjudicated by a third model."
+  },
+  {
+   "item": "E48",
+   "stratum": "EXTENDS",
+   "claim_a": {
+    "id": "b52b06fe-c910-4071-b28c-e0336b36e7a0",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "method",
+    "section": "results",
+    "text": "The original BERT pretraining procedure uses two concatenated document segments that are sampled contiguously from the same document or from distinct documents."
+   },
+   "claim_b": {
+    "id": "973e9ff4-343a-45f6-aca4-4f7898889eb7",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "method",
+    "section": "discussion",
+    "text": "BERT task-specific models are formed by adding one output layer on top of BERT, so only a minimal number of parameters need to be learned from scratch."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "EXTENDS",
+   "baseline_strength": 0.41,
+   "label_note": null
+  },
+  {
+   "item": "E49",
+   "stratum": "EXTENDS",
+   "claim_a": {
+    "id": "63d028a9-cdd7-4d43-ad35-12c38a8f07e6",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "finding",
+    "section": "discussion",
+    "text": "The improved pretraining procedure called RoBERTa achieves state-of-the-art results on GLUE, RACE, and SQuAD."
+   },
+   "claim_b": {
+    "id": "7bb95591-18b8-46d2-84f0-07041a967852",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "method",
+    "section": "intro",
+    "text": "BERT is trained and used in two steps: pre-training on unlabeled data over different pre-training tasks and fine-tuning on labeled downstream data."
+   },
+   "gold_relations": [
+    "EXTENDS"
+   ],
+   "gold_direction": "a_to_b",
+   "baseline_type": "EXTENDS",
+   "baseline_strength": 0.52,
+   "label_note": null
+  },
+  {
+   "item": "E50",
+   "stratum": "EXTENDS",
+   "claim_a": {
+    "id": "edafef5b-bf90-499f-a4e4-f851c84ffe91",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "finding",
+    "section": "results",
+    "text": "RoBERTa outperforms all but one single-model submission on the public SQuAD 2.0 leaderboard and is the top-scoring system among systems that do not rely on data augmentation."
+   },
+   "claim_b": {
+    "id": "b4eec4a0-0768-4ea1-95b0-e86887fe5450",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "finding",
+    "section": "discussion",
+    "text": "The major contribution of the paper is to generalize prior findings to deep bidirectional architectures and show that the same pretrained model can tackle a broad set of NLP tasks."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "EXTENDS",
+   "baseline_strength": 0.45,
+   "label_note": null
+  },
+  {
+   "item": "E51",
+   "stratum": "EXTENDS",
+   "claim_a": {
+    "id": "ab280514-257a-495f-aceb-adada304fb83",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "finding",
+    "section": "methods",
+    "text": "Dynamic masking becomes crucial when pretraining for more steps or with larger datasets."
+   },
+   "claim_b": {
+    "id": "17b6bfed-67a1-4b2d-8565-1b05f7b8afcf",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "method",
+    "section": "intro",
+    "text": "BERT uses masked language models to enable pre-trained deep bidirectional representations, in contrast to unidirectional pre-training methods."
+   },
+   "gold_relations": [
+    "EXTENDS"
+   ],
+   "gold_direction": "a_to_b",
+   "baseline_type": "EXTENDS",
+   "baseline_strength": 0.56,
+   "label_note": null
+  },
+  {
+   "item": "E52",
+   "stratum": "EXTENDS",
+   "claim_a": {
+    "id": "331ad765-17d2-47fe-b84f-0675c12a2053",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "method",
+    "section": "intro",
+    "text": "The paper proposes an improved recipe for training BERT models called RoBERTa."
+   },
+   "claim_b": {
+    "id": "6e52cb8a-4021-405e-a54f-ea0cbf971707",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "method",
+    "section": "abstract",
+    "text": "BERT is designed to pre-train deep bidirectional representations from unlabeled text by jointly conditioning on both left and right context in all layers."
+   },
+   "gold_relations": [
+    "EXTENDS"
+   ],
+   "gold_direction": "a_to_b",
+   "baseline_type": "EXTENDS",
+   "baseline_strength": 0.22,
+   "label_note": "Judges disagreed (Sonnet: Correct; Opus: Wrong type). Adjudicated by a third model."
+  },
+  {
+   "item": "E53",
+   "stratum": "EXTENDS",
+   "claim_a": {
+    "id": "566f034b-2c16-493b-a09e-b2a73f6fa24e",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "finding",
+    "section": "results",
+    "text": "XLNet is pretrained using nearly 10 times more data than the original BERT."
+   },
+   "claim_b": {
+    "id": "34952685-94b3-4664-b402-90ed37827081",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "method",
+    "section": "intro",
+    "text": "BERT alleviates the unidirectionality constraint by using a masked language model pre-training objective."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "EXTENDS",
+   "baseline_strength": 0.32,
+   "label_note": null
+  },
+  {
+   "item": "E54",
+   "stratum": "EXTENDS",
+   "claim_a": {
+    "id": "377d99db-3ea4-475e-9c10-49676071ca7e",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "finding",
+    "section": "intro",
+    "text": "The model establishes a new state-of-the-art on MNLI, QNLI, RTE, and STS-B."
+   },
+   "claim_b": {
+    "id": "26cde496-151e-4db6-b0da-a28efca9da83",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "method",
+    "section": "intro",
+    "text": "BERT uses a shallow concatenation of independently trained left-to-right and right-to-left language models in contrast to ELMo."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "EXTENDS",
+   "baseline_strength": 0.58,
+   "label_note": null
+  },
+  {
+   "item": "E55",
+   "stratum": "EXTENDS",
+   "claim_a": {
+    "id": "63d028a9-cdd7-4d43-ad35-12c38a8f07e6",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "finding",
+    "section": "discussion",
+    "text": "The improved pretraining procedure called RoBERTa achieves state-of-the-art results on GLUE, RACE, and SQuAD."
+   },
+   "claim_b": {
+    "id": "2720b986-0113-41ea-a73c-c9846f2e42f9",
+    "paper": "Attention Is All You Need",
+    "type": "method",
+    "section": "discussion",
+    "text": "The Transformer replaces recurrent layers in encoder-decoder architectures with multi-headed self-attention."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "EXTENDS",
+   "baseline_strength": 0.18,
+   "label_note": null
+  },
+  {
+   "item": "E56",
+   "stratum": "REFINES",
+   "claim_a": {
+    "id": "e4287fe2-a18b-485f-99d5-d43221490dfc",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "finding",
+    "section": "intro",
+    "text": "Masked language model training is competitive with other recently proposed training objectives such as perturbed autoregressive language modeling."
+   },
+   "claim_b": {
+    "id": "2bb56e01-6b73-4263-b31b-2ac68f4570c2",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "finding",
+    "section": "intro",
+    "text": "Removing the next sentence prediction task significantly hurts performance on QNLI, MNLI, and SQuAD 1.1 when using the BERTBASE architecture."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "REFINES",
+   "baseline_strength": 0.41,
+   "label_note": null
+  },
+  {
+   "item": "E57",
+   "stratum": "REFINES",
+   "claim_a": {
+    "id": "37af5213-dc9b-4306-b15c-93726108ba6e",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "method",
+    "section": "intro",
+    "text": "BERT takes as input a concatenation of two token segments with special delimiter tokens."
+   },
+   "claim_b": {
+    "id": "871e1082-d80f-4591-827c-38b23140c569",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "method",
+    "section": "intro",
+    "text": "For CoNLL-2003 named entity recognition, the input to BERT uses a case-preserving WordPiece model and the maximal document context provided by the data."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "REFINES",
+   "baseline_strength": 0.18,
+   "label_note": null
+  },
+  {
+   "item": "E58",
+   "stratum": "REFINES",
+   "claim_a": {
+    "id": "e299d4c2-5985-485d-a6c4-bd88f6c07cf8",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "method",
+    "section": "methods",
+    "text": "The original BERT implementation performed masking once during data preprocessing, resulting in a single static mask."
+   },
+   "claim_b": {
+    "id": "8d57220c-dd6b-4152-a59f-0ea5de7f7f04",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "method",
+    "section": "discussion",
+    "text": "BERT was trained with batch size 256 sequences for 1,000,000 steps, which is approximately 40 epochs over a 3.3 billion word corpus."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "REFINES",
+   "baseline_strength": 0.73,
+   "label_note": null
+  },
+  {
+   "item": "E59",
+   "stratum": "REFINES",
+   "claim_a": {
+    "id": "245500a6-7165-4a2a-a455-4d87621717c4",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "method",
+    "section": "methods",
+    "text": "The finetuning procedure follows the original BERT paper."
+   },
+   "claim_b": {
+    "id": "8d57220c-dd6b-4152-a59f-0ea5de7f7f04",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "method",
+    "section": "discussion",
+    "text": "BERT was trained with batch size 256 sequences for 1,000,000 steps, which is approximately 40 epochs over a 3.3 billion word corpus."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "REFINES",
+   "baseline_strength": 0.44,
+   "label_note": null
+  },
+  {
+   "item": "E60",
+   "stratum": "REFINES",
+   "claim_a": {
+    "id": "e286a991-b357-47f2-a2e0-a571c5383ada",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "finding",
+    "section": "discussion",
+    "text": "The results suggest that BERT’s pretraining objective remains competitive with recently proposed alternatives."
+   },
+   "claim_b": {
+    "id": "2bb56e01-6b73-4263-b31b-2ac68f4570c2",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "finding",
+    "section": "intro",
+    "text": "Removing the next sentence prediction task significantly hurts performance on QNLI, MNLI, and SQuAD 1.1 when using the BERTBASE architecture."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "REFINES",
+   "baseline_strength": 0.71,
+   "label_note": null
+  },
+  {
+   "item": "E61",
+   "stratum": "REFINES",
+   "claim_a": {
+    "id": "331ad765-17d2-47fe-b84f-0675c12a2053",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "method",
+    "section": "intro",
+    "text": "The paper proposes an improved recipe for training BERT models called RoBERTa."
+   },
+   "claim_b": {
+    "id": "2512dede-7f56-49c9-a607-92ace1158285",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "method",
+    "section": "intro",
+    "text": "BERT masks 15% of the WordPiece tokens in each sequence at random during masked language model pre-training."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "REFINES",
+   "baseline_strength": 0.84,
+   "label_note": null
+  },
+  {
+   "item": "E62",
+   "stratum": "REFINES",
+   "claim_a": {
+    "id": "793dd9ed-addf-42f3-bb1e-bfb292c75489",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "finding",
+    "section": "results",
+    "text": "Training without the Next Sentence Prediction loss and using blocks of text from a single document outperforms the originally published BERTBASE results."
+   },
+   "claim_b": {
+    "id": "c41839cd-e09a-47ac-a628-b744a90f9213",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "method",
+    "section": "intro",
+    "text": "For GLUE fine-tuning, BERT uses the final hidden vector C of the [CLS] token as the aggregate representation and adds only a classification layer."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "REFINES",
+   "baseline_strength": 0.18,
+   "label_note": null
+  },
+  {
+   "item": "E63",
+   "stratum": "REFINES",
+   "claim_a": {
+    "id": "9ada15f9-602f-4c60-bf2d-5d0b6c351dbd",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "method",
+    "section": "methods",
+    "text": "During evaluation on SQuAD V2.0, span indices are predicted only for pairs classified as answerable."
+   },
+   "claim_b": {
+    "id": "17baf7c0-58c7-43ae-a4d7-26a31259d300",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "assumption",
+    "section": "intro",
+    "text": "Training separate left-to-right and right-to-left models and concatenating their token representations is less intuitive for question answering because the right-to-left model cannot condition the answer on the question."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "REFINES",
+   "baseline_strength": 0.22,
+   "label_note": null
+  },
+  {
+   "item": "E64",
+   "stratum": "REFINES",
+   "claim_a": {
+    "id": "05e6f0e8-9e5b-4f88-b9a1-9034c2c66509",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "method",
+    "section": "intro",
+    "text": "In the original implementation, random masking and replacement is performed once at the beginning and saved for the duration of training."
+   },
+   "claim_b": {
+    "id": "50d624d0-2178-441b-b222-8b01662ddfcf",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "method",
+    "section": "discussion",
+    "text": "To speed up BERT pre-training, the model was trained with sequence length 128 for 90% of steps and sequence length 512 for the remaining 10% of steps to learn positional embeddings."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "REFINES",
+   "baseline_strength": 0.34,
+   "label_note": null
+  },
+  {
+   "item": "E65",
+   "stratum": "REFINES",
+   "claim_a": {
+    "id": "b1ecc633-2314-473d-8f0f-2ff2b60d05fd",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "method",
+    "section": "results",
+    "text": "For SQuAD v2.0, RoBERTa jointly trains an answerability classifier and a span predictor by summing classification and span loss terms."
+   },
+   "claim_b": {
+    "id": "1441d220-b094-4055-a59a-4fceaf24a730",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "method",
+    "section": "intro",
+    "text": "For SQuAD v2.0, BERT predicts a non-null answer only when the best non-null span score exceeds the no-answer score by a threshold selected on the dev set."
+   },
+   "gold_relations": [
+    "REFINES"
+   ],
+   "gold_direction": "a_to_b",
+   "baseline_type": "REFINES",
+   "baseline_strength": 0.81,
+   "label_note": null
+  },
+  {
+   "item": "E66",
+   "stratum": "REPLICATES",
+   "claim_a": {
+    "id": "ce7e0752-d193-48a7-ae2c-a19f0d964df2",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "method",
+    "section": "intro",
+    "text": "The paper presents a replication study of BERT pretraining with careful evaluation of hyperparameter tuning and training set size."
+   },
+   "claim_b": {
+    "id": "a028038d-a9f9-4d82-969c-c914a9714b94",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "finding",
+    "section": "results",
+    "text": "BERTBASE achieves almost 1.0 percentage point additional MNLI accuracy when trained for 1 million steps compared with 500,000 steps."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "REPLICATES",
+   "baseline_strength": 0.8,
+   "label_note": "Judges disagreed (Sonnet: Should be none; Opus: Unsure). Adjudicated by a third model."
+  },
+  {
+   "item": "E67",
+   "stratum": "REPLICATES",
+   "claim_a": {
+    "id": "9af4275e-1aa1-4b27-ad62-2ee30c017783",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "method",
+    "section": "abstract",
+    "text": "The paper presents a replication study of BERT pretraining that measures the impact of key hyperparameters and training data size."
+   },
+   "claim_b": {
+    "id": "12914de6-3b09-4377-a08d-b5e58df0a75d",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "finding",
+    "section": "intro",
+    "text": "BERT obtains a 4.6% absolute accuracy improvement on MNLI."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "REPLICATES",
+   "baseline_strength": 0.89,
+   "label_note": "Judges disagreed (Sonnet: Should be none; Opus: Unsure). Adjudicated by a third model."
+  },
+  {
+   "item": "E68",
+   "stratum": "REPLICATES",
+   "claim_a": {
+    "id": "9af4275e-1aa1-4b27-ad62-2ee30c017783",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "method",
+    "section": "abstract",
+    "text": "The paper presents a replication study of BERT pretraining that measures the impact of key hyperparameters and training data size."
+   },
+   "claim_b": {
+    "id": "fab34a1a-a225-4d7f-9692-fd4587c49e15",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "finding",
+    "section": "abstract",
+    "text": "BERT pushes the GLUE score to 80.5%, MultiNLI accuracy to 86.7%, SQuAD v1.1 Test F1 to 93.2, and SQuAD v2.0 Test F1 to 83.1."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "REPLICATES",
+   "baseline_strength": 0.88,
+   "label_note": "Judges disagreed (Sonnet: Should be none; Opus: Unsure). Adjudicated by a third model."
+  },
+  {
+   "item": "E69",
+   "stratum": "REPLICATES",
+   "claim_a": {
+    "id": "658e4c31-fb21-41b2-a63a-dbe53843313c",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "method",
+    "section": "intro",
+    "text": "The learning rate is warmed up over the first 10,000 steps to a peak value of 1e-4 and then linearly decayed."
+   },
+   "claim_b": {
+    "id": "7c20ce39-7c10-4944-8333-0a153e04aa8d",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "method",
+    "section": "discussion",
+    "text": "BERT pre-training used Adam with learning rate 1e-4, β1 = 0.9, β2 = 0.999, L2 weight decay of 0.01, 10,000 warmup steps, linear learning-rate decay, dropout probability 0.1, and gelu activations."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "REPLICATES",
+   "baseline_strength": 0.96,
+   "label_note": "Judges disagreed (Sonnet: Wrong type; Opus: Should be none). Adjudicated by a third model."
+  },
+  {
+   "item": "E70",
+   "stratum": "REPLICATES",
+   "claim_a": {
+    "id": "ce7e0752-d193-48a7-ae2c-a19f0d964df2",
+    "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+    "type": "method",
+    "section": "intro",
+    "text": "The paper presents a replication study of BERT pretraining with careful evaluation of hyperparameter tuning and training set size."
+   },
+   "claim_b": {
+    "id": "1777eb1e-7ae7-4dbc-b2d1-774039d49d89",
+    "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "type": "finding",
+    "section": "intro",
+    "text": "BERTBASE and BERTLARGE outperform all compared systems on all GLUE tasks by a substantial margin."
+   },
+   "gold_relations": [
+    "NONE"
+   ],
+   "gold_direction": null,
+   "baseline_type": "REPLICATES",
+   "baseline_strength": 0.76,
+   "label_note": "Judges disagreed (Sonnet: Should be none; Opus: Unsure). Adjudicated by a third model."
+  }
+ ]
+}

@@ -1,0 +1,620 @@
+{
+ "name": "claims_dev_v1",
+ "created": "2026-11-28",
+ "source_run": "20261128T105839Z-baseline-v091",
+ "sampling": {
+  "seed": 2026,
+  "per_paper": 20
+ },
+ "kinds": {
+  "finding": "a result, measurement or conclusion the paper itself reports",
+  "design_choice": "a method or architecture decision the paper makes, with or without a stated reason",
+  "trivia": "a low-level setting or procedural detail (a hyperparameter value, a step count) that no other paper would support or contradict",
+  "background": "a statement about prior work, a definition or general knowledge, restated by this paper",
+  "not_supported": "the paper does not make this claim"
+ },
+ "labels": "Two LLM judges (Claude Sonnet, Claude Opus) with third-model adjudication of 6 disagreements. baseline_excerpt_has_claim records whether the stored source excerpt contained the claim (11 of 60).",
+ "use": "Development set only. Do not copy any claim or label into a prompt. Final results come from a new sample of the final run.",
+ "claims": [
+  {
+   "item": "C01",
+   "claim_id": "811ae23f-6301-4878-83f3-451acffd4f7d",
+   "paper": "Attention Is All You Need",
+   "type": "method",
+   "section": "intro",
+   "text": "The Transformer uses 8 parallel attention heads with dk = dv = 64 for each head.",
+   "gold_kind": "trivia",
+   "baseline_excerpt_has_claim": false
+  },
+  {
+   "item": "C02",
+   "claim_id": "fcf95e9f-518d-4519-adb8-15e6f701ae0a",
+   "paper": "Attention Is All You Need",
+   "type": "finding",
+   "section": "discussion",
+   "text": "For translation tasks, the Transformer can be trained significantly faster than architectures based on recurrent or convolutional layers.",
+   "gold_kind": "finding",
+   "baseline_excerpt_has_claim": true
+  },
+  {
+   "item": "C03",
+   "claim_id": "c3aabc16-d514-417b-9180-37d0c56d5a68",
+   "paper": "Attention Is All You Need",
+   "type": "method",
+   "section": "intro",
+   "text": "Label smoothing with value 0.1 was used during training.",
+   "gold_kind": "trivia",
+   "baseline_excerpt_has_claim": false
+  },
+  {
+   "item": "C04",
+   "claim_id": "634b5dbe-3838-4365-b1f9-3c20357b4b13",
+   "paper": "Attention Is All You Need",
+   "type": "finding",
+   "section": "intro",
+   "text": "Self-attention connects all positions with a constant number of sequentially executed operations.",
+   "gold_kind": "finding",
+   "baseline_excerpt_has_claim": false
+  },
+  {
+   "item": "C05",
+   "claim_id": "5642f03e-e83b-4bd2-a2c2-ea329a20fa15",
+   "paper": "Attention Is All You Need",
+   "type": "assumption",
+   "section": "intro",
+   "text": "Because the model contains no recurrence and no convolution, positional information must be injected for the model to use token order.",
+   "gold_kind": "design_choice",
+   "baseline_excerpt_has_claim": false
+  },
+  {
+   "item": "C06",
+   "claim_id": "6cff9c92-34ca-4965-9606-4debb00370ae",
+   "paper": "Attention Is All You Need",
+   "type": "method",
+   "section": "intro",
+   "text": "Self-attention is an attention mechanism that relates different positions within a single sequence to compute a representation of the sequence.",
+   "gold_kind": "background",
+   "baseline_excerpt_has_claim": false
+  },
+  {
+   "item": "C07",
+   "claim_id": "7f17b4aa-2950-4185-9687-19a1536fa0d0",
+   "paper": "Attention Is All You Need",
+   "type": "finding",
+   "section": "intro",
+   "text": "When k = n, the complexity of a separable convolution equals the combination of a self-attention layer and a point-wise feed-forward layer.",
+   "gold_kind": "background",
+   "baseline_excerpt_has_claim": false
+  },
+  {
+   "item": "C08",
+   "claim_id": "74a94a61-8c70-4f17-9d38-40b2a022e87b",
+   "paper": "Attention Is All You Need",
+   "type": "method",
+   "section": "intro",
+   "text": "The reduced effective resolution caused by averaging attention-weighted positions is counteracted by Multi-Head Attention.",
+   "gold_kind": "design_choice",
+   "baseline_excerpt_has_claim": false
+  },
+  {
+   "item": "C09",
+   "claim_id": "6b328013-33d4-4dd9-86d0-1bb306abde03",
+   "paper": "Attention Is All You Need",
+   "type": "method",
+   "section": "intro",
+   "text": "Restricting self-attention to a neighborhood of size r around each output position can improve computational performance for very long sequences.",
+   "gold_kind": "design_choice",
+   "baseline_excerpt_has_claim": false
+  },
+  {
+   "item": "C10",
+   "claim_id": "9feb985c-2378-4c52-a5d1-bc44b4e75726",
+   "paper": "Attention Is All You Need",
+   "type": "finding",
+   "section": "abstract",
+   "text": "The Transformer achieves 28.4 BLEU on the WMT 2014 English-to-German translation task.",
+   "gold_kind": "finding",
+   "baseline_excerpt_has_claim": false
+  },
+  {
+   "item": "C11",
+   "claim_id": "1ab2c797-2277-4604-8185-d7c2d1b8e0fd",
+   "paper": "Attention Is All You Need",
+   "type": "method",
+   "section": "intro",
+   "text": "All sub-layers and embedding layers in the model produce outputs of dimension dmodel = 512 to facilitate residual connections.",
+   "gold_kind": "design_choice",
+   "baseline_excerpt_has_claim": false
+  },
+  {
+   "item": "C12",
+   "claim_id": "22ee7612-4a8a-4559-96a8-661130ce440a",
+   "paper": "Attention Is All You Need",
+   "type": "method",
+   "section": "results",
+   "text": "The output length during parsing inference was increased to input length + 300.",
+   "gold_kind": "trivia",
+   "baseline_excerpt_has_claim": false
+  },
+  {
+   "item": "C13",
+   "claim_id": "b3e25170-6752-48f2-bd92-9f016ee7c395",
+   "paper": "Attention Is All You Need",
+   "type": "method",
+   "section": "intro",
+   "text": "The base models were trained for 100,000 steps, corresponding to about 12 hours.",
+   "gold_kind": "trivia",
+   "baseline_excerpt_has_claim": false
+  },
+  {
+   "item": "C14",
+   "claim_id": "3e962c29-8eeb-44a5-b013-d252b60a9024",
+   "paper": "Attention Is All You Need",
+   "type": "assumption",
+   "section": "results",
+   "text": "A more sophisticated compatibility function than dot product may be beneficial for attention.",
+   "gold_kind": "finding",
+   "baseline_excerpt_has_claim": false
+  },
+  {
+   "item": "C15",
+   "claim_id": "c17bf0a6-713c-42de-9be7-66bd106caa34",
+   "paper": "Attention Is All You Need",
+   "type": "finding",
+   "section": "intro",
+   "text": "The Transformer can reach a new state of the art in translation quality after training for as little as twelve hours on eight P100 GPUs.",
+   "gold_kind": "finding",
+   "baseline_excerpt_has_claim": false
+  },
+  {
+   "item": "C16",
+   "claim_id": "b1813d27-2d26-47d3-bb60-1660adb41015",
+   "paper": "Attention Is All You Need",
+   "type": "method",
+   "section": "intro",
+   "text": "The paper uses sinusoidal positional encodings defined by sine and cosine functions of different frequencies.",
+   "gold_kind": "design_choice",
+   "baseline_excerpt_has_claim": false
+  },
+  {
+   "item": "C17",
+   "claim_id": "7756f836-c640-4924-b332-506ecd0f5553",
+   "paper": "Attention Is All You Need",
+   "type": "finding",
+   "section": "intro",
+   "text": "A convolutional layer has per-layer complexity O(k · n · d^2), sequential operations O(1), and maximum path length O(log_k(n)).",
+   "gold_kind": "background",
+   "baseline_excerpt_has_claim": false
+  },
+  {
+   "item": "C18",
+   "claim_id": "c40f2573-1bcf-4ac3-b7a3-92bccaa7aae6",
+   "paper": "Attention Is All You Need",
+   "type": "method",
+   "section": "intro",
+   "text": "Training batches contained sentence pairs totaling approximately 25,000 source tokens and 25,000 target tokens.",
+   "gold_kind": "trivia",
+   "baseline_excerpt_has_claim": false
+  },
+  {
+   "item": "C19",
+   "claim_id": "ec9bd434-7d98-49e0-9ebe-eae143a2c436",
+   "paper": "Attention Is All You Need",
+   "type": "assumption",
+   "section": "intro",
+   "text": "The sinusoidal positional encoding may allow extrapolation to sequence lengths longer than those seen during training.",
+   "gold_kind": "design_choice",
+   "baseline_excerpt_has_claim": true
+  },
+  {
+   "item": "C20",
+   "claim_id": "05c8cb5c-0aa0-420d-86d0-f7e062abd0e1",
+   "paper": "Attention Is All You Need",
+   "type": "method",
+   "section": "intro",
+   "text": "The decoder self-attention sub-layer is masked so that positions cannot attend to subsequent positions.",
+   "gold_kind": "design_choice",
+   "baseline_excerpt_has_claim": false
+  },
+  {
+   "item": "C21",
+   "claim_id": "e49ae44c-9d9c-4c9c-b2de-f278d4376b18",
+   "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+   "type": "limitation",
+   "section": "results",
+   "text": "WNLI is excluded from fair comparison because the GLUE webpage notes construction issues and every trained system submitted to GLUE performed worse than the 65.1 majority-class baseline accuracy.",
+   "gold_kind": "design_choice",
+   "baseline_excerpt_has_claim": true
+  },
+  {
+   "item": "C22",
+   "claim_id": "1a670a40-f8a3-4657-8543-66233d130822",
+   "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+   "type": "finding",
+   "section": "abstract",
+   "text": "BERT obtains new state-of-the-art results on eleven natural language processing tasks.",
+   "gold_kind": "finding",
+   "baseline_excerpt_has_claim": false
+  },
+  {
+   "item": "C23",
+   "claim_id": "b0575edb-4527-4842-9133-d55e2f1a34ed",
+   "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+   "type": "finding",
+   "section": "intro",
+   "text": "On SQuAD v1.1, BERT's best system outperforms the top leaderboard system by 1.5 F1 in ensembling and 1.3 F1 as a single system.",
+   "gold_kind": "finding",
+   "baseline_excerpt_has_claim": false
+  },
+  {
+   "item": "C24",
+   "claim_id": "e101152f-8ce4-4638-832f-acc2aeb0ce6a",
+   "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+   "type": "finding",
+   "section": "intro",
+   "text": "BERT is effective for both fine-tuning and feature-based approaches.",
+   "gold_kind": "finding",
+   "baseline_excerpt_has_claim": false
+  },
+  {
+   "item": "C25",
+   "claim_id": "fab34a1a-a225-4d7f-9692-fd4587c49e15",
+   "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+   "type": "finding",
+   "section": "abstract",
+   "text": "BERT pushes the GLUE score to 80.5%, MultiNLI accuracy to 86.7%, SQuAD v1.1 Test F1 to 93.2, and SQuAD v2.0 Test F1 to 83.1.",
+   "gold_kind": "finding",
+   "baseline_excerpt_has_claim": false
+  },
+  {
+   "item": "C26",
+   "claim_id": "871e1082-d80f-4591-827c-38b23140c569",
+   "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+   "type": "method",
+   "section": "intro",
+   "text": "For CoNLL-2003 named entity recognition, the input to BERT uses a case-preserving WordPiece model and the maximal document context provided by the data.",
+   "gold_kind": "trivia",
+   "baseline_excerpt_has_claim": false
+  },
+  {
+   "item": "C27",
+   "claim_id": "ba8f41fc-b9c8-4244-817f-0320a09f9f8d",
+   "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+   "type": "finding",
+   "section": "intro",
+   "text": "The best feature-based method for CoNLL-2003 named entity recognition is only 0.3 F1 behind fine-tuning the entire model.",
+   "gold_kind": "finding",
+   "baseline_excerpt_has_claim": false
+  },
+  {
+   "item": "C28",
+   "claim_id": "1150f5f5-62c2-41b0-b8f6-78e19e070901",
+   "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+   "type": "assumption",
+   "section": "intro",
+   "text": "Fine-tuning pretrained models with only a very small number of randomly initialized task-specific parameters can benefit from larger, more expressive pretrained representations even when downstream task data is very small.",
+   "gold_kind": "finding",
+   "baseline_excerpt_has_claim": false
+  },
+  {
+   "item": "C29",
+   "claim_id": "6e52cb8a-4021-405e-a54f-ea0cbf971707",
+   "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+   "type": "method",
+   "section": "abstract",
+   "text": "BERT is designed to pre-train deep bidirectional representations from unlabeled text by jointly conditioning on both left and right context in all layers.",
+   "gold_kind": "design_choice",
+   "baseline_excerpt_has_claim": true
+  },
+  {
+   "item": "C30",
+   "claim_id": "cf443c83-1a67-4646-aefd-a49be479323c",
+   "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+   "type": "finding",
+   "section": "intro",
+   "text": "Larger BERT models produce strictly better accuracy across all four evaluated datasets in the model-size ablation.",
+   "gold_kind": "finding",
+   "baseline_excerpt_has_claim": true
+  },
+  {
+   "item": "C31",
+   "claim_id": "bd0834c9-3b86-432e-8dce-ef95ec254236",
+   "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+   "type": "finding",
+   "section": "intro",
+   "text": "Without TriviaQA fine-tuning data, BERT loses only 0.1 to 0.4 F1 on SQuAD v1.1 while still outperforming existing systems by a wide margin.",
+   "gold_kind": "finding",
+   "baseline_excerpt_has_claim": false
+  },
+  {
+   "item": "C32",
+   "claim_id": "5483c553-a8d2-4384-a33f-906cd824003b",
+   "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+   "type": "assumption",
+   "section": "intro",
+   "text": "BERT uses a document-level corpus rather than a shuffled sentence-level corpus in order to extract long contiguous sequences.",
+   "gold_kind": "design_choice",
+   "baseline_excerpt_has_claim": false
+  },
+  {
+   "item": "C33",
+   "claim_id": "e668c868-6396-4977-afe8-e23451993886",
+   "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+   "type": "finding",
+   "section": "intro",
+   "text": "BERTLARGE outperforms BERTBASE across all GLUE tasks, especially tasks with very little training data.",
+   "gold_kind": "finding",
+   "baseline_excerpt_has_claim": false
+  },
+  {
+   "item": "C34",
+   "claim_id": "e926602c-1c08-4d28-96ff-76131a875791",
+   "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+   "type": "finding",
+   "section": "discussion",
+   "text": "Masked language model pre-training predicts only 15% of tokens in each batch, which suggests that more pre-training steps may be required for convergence than in standard left-to-right language model training.",
+   "gold_kind": "design_choice",
+   "baseline_excerpt_has_claim": false
+  },
+  {
+   "item": "C35",
+   "claim_id": "cc7ade52-a732-4cb5-af4a-294b61d4ae01",
+   "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+   "type": "method",
+   "section": "intro",
+   "text": "BERT has a unified architecture across different tasks with minimal difference between the pre-trained architecture and the final downstream architecture.",
+   "gold_kind": "design_choice",
+   "baseline_excerpt_has_claim": true
+  },
+  {
+   "item": "C36",
+   "claim_id": "b4eec4a0-0768-4ea1-95b0-e86887fe5450",
+   "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+   "type": "finding",
+   "section": "discussion",
+   "text": "The major contribution of the paper is to generalize prior findings to deep bidirectional architectures and show that the same pretrained model can tackle a broad set of NLP tasks.",
+   "gold_kind": "finding",
+   "baseline_excerpt_has_claim": true
+  },
+  {
+   "item": "C37",
+   "claim_id": "17baf7c0-58c7-43ae-a4d7-26a31259d300",
+   "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+   "type": "assumption",
+   "section": "intro",
+   "text": "Training separate left-to-right and right-to-left models and concatenating their token representations is less intuitive for question answering because the right-to-left model cannot condition the answer on the question.",
+   "gold_kind": "design_choice",
+   "baseline_excerpt_has_claim": false
+  },
+  {
+   "item": "C38",
+   "claim_id": "d9b27111-5caa-43aa-860d-0bc2fe9b9987",
+   "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+   "type": "finding",
+   "section": "discussion",
+   "text": "Because attention complexity is quadratic in sequence length, longer sequences are disproportionately expensive to train.",
+   "gold_kind": "background",
+   "baseline_excerpt_has_claim": false
+  },
+  {
+   "item": "C39",
+   "claim_id": "8f2a1233-4291-42c4-87c4-e56305cc6316",
+   "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+   "type": "finding",
+   "section": "results",
+   "text": "BERT experiments on GLUE include tasks such as MNLI, QQP, QNLI, SST-2, CoLA, STS-B, MRPC, RTE, and WNLI.",
+   "gold_kind": "not_supported",
+   "baseline_excerpt_has_claim": false
+  },
+  {
+   "item": "C40",
+   "claim_id": "a028038d-a9f9-4d82-969c-c914a9714b94",
+   "paper": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+   "type": "finding",
+   "section": "results",
+   "text": "BERTBASE achieves almost 1.0 percentage point additional MNLI accuracy when trained for 1 million steps compared with 500,000 steps.",
+   "gold_kind": "finding",
+   "baseline_excerpt_has_claim": false
+  },
+  {
+   "item": "C41",
+   "claim_id": "fad2e7e2-d4dc-49a3-a57c-f95d8823110b",
+   "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+   "type": "finding",
+   "section": "abstract",
+   "text": "The paper releases its models and code.",
+   "gold_kind": "finding",
+   "baseline_excerpt_has_claim": false
+  },
+  {
+   "item": "C42",
+   "claim_id": "9558eeea-054d-43a9-9f8d-e79dca7f3c24",
+   "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+   "type": "method",
+   "section": "results",
+   "text": "The original BERT implementation uses a character-level BPE vocabulary of size 30K learned after preprocessing the input with heuristic tokenization rules.",
+   "gold_kind": "background",
+   "baseline_excerpt_has_claim": false
+  },
+  {
+   "item": "C43",
+   "claim_id": "ed11c5a2-2ce0-4e62-81f9-8a5b1013e68a",
+   "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+   "type": "method",
+   "section": "intro",
+   "text": "Negative next sentence prediction examples are created by pairing segments from different documents.",
+   "gold_kind": "background",
+   "baseline_excerpt_has_claim": false
+  },
+  {
+   "item": "C44",
+   "claim_id": "5286ed45-dd09-4274-88a2-a692415e9c19",
+   "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+   "type": "finding",
+   "section": "results",
+   "text": "BERT is amenable to large batch training.",
+   "gold_kind": "background",
+   "baseline_excerpt_has_claim": false
+  },
+  {
+   "item": "C45",
+   "claim_id": "694edec6-9ede-4d61-86ec-84733e5baf59",
+   "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+   "type": "method",
+   "section": "results",
+   "text": "For QNLI test submission, RoBERTa uses a pairwise ranking formulation instead of pure classification.",
+   "gold_kind": "design_choice",
+   "baseline_excerpt_has_claim": false
+  },
+  {
+   "item": "C46",
+   "claim_id": "7be41924-982e-4752-8b08-c396d8df9b2c",
+   "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+   "type": "finding",
+   "section": "intro",
+   "text": "When controlling for training data, the improved training procedure improves upon the published BERT results on both GLUE and SQuAD.",
+   "gold_kind": "finding",
+   "baseline_excerpt_has_claim": false
+  },
+  {
+   "item": "C47",
+   "claim_id": "80dbc51e-61b8-4948-ad4e-98c00d4f2318",
+   "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+   "type": "finding",
+   "section": "abstract",
+   "text": "BERT was significantly undertrained.",
+   "gold_kind": "finding",
+   "baseline_excerpt_has_claim": false
+  },
+  {
+   "item": "C48",
+   "claim_id": "245500a6-7165-4a2a-a455-4d87621717c4",
+   "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+   "type": "method",
+   "section": "methods",
+   "text": "The finetuning procedure follows the original BERT paper.",
+   "gold_kind": "trivia",
+   "baseline_excerpt_has_claim": false
+  },
+  {
+   "item": "C49",
+   "claim_id": "5d96659c-20fc-4836-aad5-c793f5ebe5e4",
+   "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+   "type": "finding",
+   "section": "results",
+   "text": "RoBERTa sets a new state of the art on the SQuAD v2.0 development set, improving over XLNet by 0.4 EM and 0.6 F1.",
+   "gold_kind": "finding",
+   "baseline_excerpt_has_claim": true
+  },
+  {
+   "item": "C50",
+   "claim_id": "08a65d81-cb3e-4cec-9d0c-b948a3e73851",
+   "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+   "type": "finding",
+   "section": "results",
+   "text": "Increasing RoBERTa pretraining from 100K steps to 300K steps and then to 500K steps yields significant gains in downstream task performance.",
+   "gold_kind": "finding",
+   "baseline_excerpt_has_claim": false
+  },
+  {
+   "item": "C51",
+   "claim_id": "9a2d113a-74f6-4c67-90e4-fd1e32596c7e",
+   "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+   "type": "method",
+   "section": "results",
+   "text": "The paper investigates two additional factors under-emphasized in previous work: the data used for pretraining and the number of training passes through the data.",
+   "gold_kind": "design_choice",
+   "baseline_excerpt_has_claim": false
+  },
+  {
+   "item": "C52",
+   "claim_id": "62e6adb6-0e5f-4379-99eb-327d61ca3cf9",
+   "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+   "type": "assumption",
+   "section": "methods",
+   "text": "BERT-style pretraining crucially relies on large quantities of text.",
+   "gold_kind": "background",
+   "baseline_excerpt_has_claim": false
+  },
+  {
+   "item": "C53",
+   "claim_id": "37af5213-dc9b-4306-b15c-93726108ba6e",
+   "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+   "type": "method",
+   "section": "intro",
+   "text": "BERT takes as input a concatenation of two token segments with special delimiter tokens.",
+   "gold_kind": "background",
+   "baseline_excerpt_has_claim": true
+  },
+  {
+   "item": "C54",
+   "claim_id": "1d0e8892-10a3-4bcb-9ecb-3037938791f5",
+   "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+   "type": "finding",
+   "section": "abstract",
+   "text": "Careful comparison between different language model pretraining approaches is challenging because training is computationally expensive, often uses private datasets of different sizes, and hyperparameter choices significantly affect final results.",
+   "gold_kind": "background",
+   "baseline_excerpt_has_claim": true
+  },
+  {
+   "item": "C55",
+   "claim_id": "b8a7faf3-d19e-45a3-a9da-eb2b4671802c",
+   "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+   "type": "method",
+   "section": "intro",
+   "text": "Positive next sentence prediction examples are created by taking consecutive sentences from the text corpus.",
+   "gold_kind": "background",
+   "baseline_excerpt_has_claim": false
+  },
+  {
+   "item": "C56",
+   "claim_id": "b52b06fe-c910-4071-b28c-e0336b36e7a0",
+   "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+   "type": "method",
+   "section": "results",
+   "text": "The original BERT pretraining procedure uses two concatenated document segments that are sampled contiguously from the same document or from distinct documents.",
+   "gold_kind": "background",
+   "baseline_excerpt_has_claim": false
+  },
+  {
+   "item": "C57",
+   "claim_id": "b1ecc633-2314-473d-8f0f-2ff2b60d05fd",
+   "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+   "type": "method",
+   "section": "results",
+   "text": "For SQuAD v2.0, RoBERTa jointly trains an answerability classifier and a span predictor by summing classification and span loss terms.",
+   "gold_kind": "design_choice",
+   "baseline_excerpt_has_claim": false
+  },
+  {
+   "item": "C58",
+   "claim_id": "84e7a9d5-d01d-4ed8-9c54-773cce59c64f",
+   "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+   "type": "method",
+   "section": "methods",
+   "text": "GLUE tasks are framed as either single-sentence classification or sentence-pair classification tasks.",
+   "gold_kind": "background",
+   "baseline_excerpt_has_claim": true
+  },
+  {
+   "item": "C59",
+   "claim_id": "b63a8681-c6c2-4330-bb78-f18082008212",
+   "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+   "type": "finding",
+   "section": "discussion",
+   "text": "RoBERTa achieves state-of-the-art results on SQuAD without additional data.",
+   "gold_kind": "finding",
+   "baseline_excerpt_has_claim": false
+  },
+  {
+   "item": "C60",
+   "claim_id": "703f7520-3d18-4974-a427-a4b266569707",
+   "paper": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+   "type": "finding",
+   "section": "intro",
+   "text": "RoBERTa can match or exceed the performance of all post-BERT methods.",
+   "gold_kind": "finding",
+   "baseline_excerpt_has_claim": false
+  }
+ ]
+}
