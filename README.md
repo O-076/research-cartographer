@@ -4,7 +4,7 @@
 
 Research Cartographer takes scientific PDFs and turns them into a live knowledge graph. Four AI agents run in sequence per paper: one extracts structured claims, one compares them against every existing claim, and one identifies research gaps. A fourth agent orchestrates the pipeline and streams each step to the browser over a WebSocket. Every new paper causes the graph to re-evaluate itself in real time.
 
-Built for the **Microsoft Agents League Hackathon 2026**, Creative Apps track.
+Originally built for the Microsoft Agents League Hackathon 2026, Creative Apps track.
 
 ---
 
@@ -55,12 +55,6 @@ The Cartographer runs the three sub-agents in sequence per paper. Each agent wri
 
 ---
 
-## GitHub Copilot
-
-This project was built using AI-assisted development throughout. GitHub Copilot accelerated the implementation of the FastAPI routes, D3.js force simulation, Neo4j Cypher queries, and python-docx generation. The agentic pipeline architecture and WebSocket streaming layer were developed iteratively with Copilot suggestions guiding the implementation of each component.
-
----
-
 ## Tech Stack
 
 | Layer | Technology |
@@ -98,17 +92,6 @@ See `.env.example` for the full list. You will need:
 - Azure AI Foundry IQ endpoint and key
 - Azure OpenAI endpoint, key, and deployment names
 - Neo4j AuraDB connection URI and credentials
-
----
-
-## Hackathon
-
-| | |
-|---|---|
-| Event | [Agents League @ AISF 2026](https://aka.ms/agentsleague/aisf) |
-| Track | Creative Apps |
-| IQ layer | Foundry IQ |
-| Deadline | June 14, 2026 |
 
 ---
 

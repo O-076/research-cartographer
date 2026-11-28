@@ -1,6 +1,6 @@
-# 📐 CONVENTIONS.md: Code Conventions
+# Code Conventions
 
-> AI agents: follow these conventions in every file you write. Consistency matters for a hackathon (reviewers skim code fast).
+> AI agents: follow these conventions in every file you write. Consistent code is faster to review.
 
 ---
 

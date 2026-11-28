@@ -1,73 +1,46 @@
-# 🔐 SECURITY.md: Security Guidelines
+# Security
 
-> **Read this before every `git push`.** This is a public repository.
-> Violations result in disqualification from the hackathon per Microsoft's Disclaimer.
+This is a public repository. Read this before every `git push`.
 
----
+## The most important rule
 
-## The Single Most Important Rule
+Never commit `.env`. It is gitignored and holds all real credentials. `.env.example` is the committed template and contains variable names only.
 
-**Never commit `.env`.** It is gitignored. It contains all real credentials. Use `.env.example` for the template.
+## Never allowed in this repo
 
----
+| Category | Examples |
+|----------|----------|
+| Credentials and secrets | API keys, tokens, passwords, connection strings |
+| Personal data | Names, emails, phone numbers, addresses, IDs |
+| Customer or third-party data | Anything belonging to real users or organizations |
+| Proprietary code or internal docs | Material owned by an employer, client or third party |
 
-## What Is NEVER Allowed in This Repo
-
-Per the [Microsoft Agents League Disclaimer](https://aka.ms/AgentsLeague_Disclaimer):
-
-| Category | Examples | Risk |
-|----------|---------|------|
-| **Credentials & Secrets** | API keys, tokens, passwords, connection strings | Critical (immediate breach) |
-| **Personal Data (PII)** | Names, emails, phone numbers, addresses, IDs | High (compliance violation) |
-| **Customer Data** | Any data belonging to real users or organizations | High |
-| **Proprietary Code** | Code owned by an employer, client, or third party | High |
-| **Pre-release Info** | Anything under NDA | Medium |
-| **Internal Docs** | Company-internal documentation | Medium |
-
----
-
-## Pre-Commit Checklist
-
-Run this mentally (or literally) before every `git push`:
+## Pre-commit checklist
 
 ```bash
-# 1. Check what you're about to commit
+# 1. Review exactly what is staged
 git diff --cached
 
-# 2. Check for common secret patterns
-git diff --cached | grep -E "(key|secret|password|token|api_key)" -i
+# 2. Look for secret-like strings in the staged diff
+git diff --cached | grep -Ei "(key|secret|password|token|api_key)"
 
-# 3. Verify .env is NOT staged
-git status | grep ".env$"
-# If it appears, unstage it immediately:
+# 3. Confirm .env is not staged; unstage it if it is
+git status --short | grep -E "\.env$"
 git reset HEAD .env
 ```
 
----
+## If a secret is committed
 
-## If You Accidentally Commit a Secret
+Deleting it in a new commit is not enough, because history keeps it.
 
-Do NOT just delete the secret in a new commit. Git history preserves it.
+1. Rotate the exposed credential immediately (regenerate the key, change the password).
+2. Remove it from history, for example with `git filter-repo --path .env --invert-paths`, then force-push after coordinating with every collaborator.
 
-```bash
-# Remove the file from all history (nuclear option: coordinate with team)
-git filter-branch --force --index-filter \
-  'git rm --cached --ignore-unmatch .env' \
-  --prune-empty --tag-name-filter cat -- --all
+## Handling credentials in code
 
-# Then force push (requires repo admin access)
-git push origin --force --all
-```
+Read values from the environment; never hardcode them, not even in comments.
 
-Then **immediately rotate the exposed credential** (regenerate the API key, change the password).
-
----
-
-## Correct Way to Handle Credentials
-
-**✅ DO THIS:**
 ```python
-# In code
 import os
 from dotenv import load_dotenv
 
@@ -76,59 +49,31 @@ api_key = os.getenv("AZURE_OPENAI_KEY")
 ```
 
 ```bash
-# In .env (gitignored, never committed)
+# .env (gitignored)
 AZURE_OPENAI_KEY=your-real-key-here
-```
 
-```bash
-# In .env.example (committed template only)
+# .env.example (committed)
 AZURE_OPENAI_KEY=
 ```
 
-**❌ NEVER DO THIS:**
-```python
-api_key = "sk-abc123-real-key"  # Hardcoded
-api_key = "sk-abc123"           # Even in comments
-```
+## GitHub push protection
 
----
+GitHub scans pushes for known token formats and blocks a push that contains one. If that happens, do not bypass it: remove the secret, move the value to `.env`, commit the fix and push again.
 
-## GitHub Secret Protection
-
-GitHub automatically scans for 300+ token types and will **block your push** if it detects a secret. If you get a push protection error:
-
-1. Do NOT bypass it
-2. Remove the secret from your code
-3. Add the variable to `.env` instead
-4. Commit the fix and push again
-
----
-
-## What IS Safe to Commit
+## Safe to commit
 
 - Source code with no hardcoded values
-- `.env.example` with empty/placeholder values
-- Configuration files using environment variable references
-- Documentation (as long as it contains no real values)
-- Test fixtures with synthetic/fake data
-- The `.gitignore` file itself
+- `.env.example` with empty or placeholder values
+- Configuration that references environment variables
+- Documentation without real values
+- Test fixtures with synthetic data
 
----
+## Reporting a vulnerability
 
-## Reporting Security Issues
+Report security issues privately through [GitHub Security Advisories](https://github.com/O-076/research-cartographer/security/advisories/new). Do not open a public issue.
 
-If you find a security issue in this project, report it via:
-[GitHub Security Advisories](https://github.com/microsoft/agentsleague/security)
+## Account hygiene
 
-Do NOT open a public issue for security vulnerabilities.
-
----
-
-## GitHub Account Security
-
-Per Microsoft's guidelines for this hackathon:
-
-- ✅ Enable **two-factor authentication (2FA)** on your GitHub account
-- ✅ Use **Personal Access Tokens** instead of passwords for git operations
-- ✅ Revoke tokens when no longer needed
-- ✅ Keep your recovery codes stored securely offline
+- Enable two-factor authentication on your GitHub account.
+- Use personal access tokens or SSH keys for git operations, and revoke tokens you no longer need.
+- Store recovery codes offline.
