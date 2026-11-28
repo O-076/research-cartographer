@@ -167,7 +167,7 @@ The only file with Cypher. Provides async methods for all graph reads and writes
 - `update_paper_metadata()` - sets title, authors, year, abstract after LLM extraction
 - `clear_all()` - wipes the database
 
-Connects via `GraphManager.from_env()` using `NEO4J_URI`, `NEO4J_USERNAME`, `NEO4J_PASSWORD`.
+Connects via `GraphManager.from_env()` using `NEO4J_URI`, `NEO4J_USERNAME`, `NEO4J_PASSWORD`. With `RC_NEO4J_USE_CERTIFI=true` and a `+s` scheme, the constructor drops the `+s` (`neo4j+s://host` becomes `neo4j://host`) and passes `encrypted=True` with `TrustCustomCAs(certifi.where())`, because neo4j 5.21.0 rejects trust options on a `+s` scheme. Certificate and hostname verification stay on. One INFO line at construction logs the trust mode, scheme and host.
 
 ### delta_emitter.py
 
@@ -262,6 +262,7 @@ Optional:
 - `AZURE_FOUNDRY_IQ_ENDPOINT`, `AZURE_FOUNDRY_IQ_KEY`, `AZURE_FOUNDRY_IQ_KB_ID`: Foundry IQ, used only when all three are set and `RC_FOUNDRY_ENABLED` is true.
 - `RC_FOUNDRY_ENABLED`: Foundry IQ switch, default true.
 - `NEO4J_DATABASE`: database name. Unset uses the driver default. New Aura instances use the instance id as the database name.
+- `RC_NEO4J_USE_CERTIFI`: default false. When true and `NEO4J_URI` uses a `+s` scheme, the driver connects with the plain scheme, `encrypted=True` and the certifi CA bundle instead of the OS certificate store. Use it when the OS store cannot verify the Aura certificate. Full verification is kept.
 - `RC_MODEL_EXTRACTOR`, `RC_MODEL_COMPARATOR`, `RC_MODEL_VERIFIER`, `RC_MODEL_GAP`, `RC_MODEL_REPORT`: per-role chat deployments. Each defaults to `AZURE_OPENAI_DEPLOYMENT`.
 - `RC_REASONING_EFFORT`: sent to gpt-5.x and o-series deployments only when set.
 - `RC_RUN_LABEL`: suffix for the run id.

@@ -23,7 +23,14 @@ def test_defaults_match_previous_constants():
     assert s.chat_api_version == "2024-12-01-preview"
     assert s.embeddings_api_version == "2024-06-01"
     assert s.neo4j_database is None
+    assert s.neo4j_use_certifi is False
     assert s.reasoning_effort is None
+
+
+def test_neo4j_use_certifi_override(monkeypatch):
+    monkeypatch.setenv("RC_NEO4J_USE_CERTIFI", "true")
+    get_settings.cache_clear()
+    assert get_settings().neo4j_use_certifi is True
 
 
 def test_settings_are_frozen():

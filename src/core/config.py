@@ -88,6 +88,9 @@ class Settings(BaseModel):
 
     # Neo4j: unset means the driver default database.
     neo4j_database: str | None = None
+    # True turns a +s URI into the plain scheme with encrypted=True and the
+    # certifi CA bundle, for hosts whose OS store cannot verify Aura.
+    neo4j_use_certifi: bool = False
 
     # Run ledger
     run_label: str | None = None

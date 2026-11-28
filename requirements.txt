@@ -14,6 +14,8 @@ pdfplumber==0.11.1
 
 # Graph database
 neo4j==5.21.0
+# CA bundle for RC_NEO4J_USE_CERTIFI (also pulled in by httpx)
+certifi==2026.5.20
 
 # Utilities
 tenacity==8.3.0

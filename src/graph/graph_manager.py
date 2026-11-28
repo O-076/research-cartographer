@@ -8,8 +8,10 @@ import logging
 import uuid
 import os
 from typing import Any
+from urllib.parse import urlsplit
 
-from neo4j import AsyncDriver, AsyncGraphDatabase, AsyncSession
+import certifi
+from neo4j import AsyncDriver, AsyncGraphDatabase, AsyncSession, TrustCustomCAs
 
 from src.core.config import get_settings
 
@@ -36,6 +38,26 @@ class GraphWriteError(Exception):
     """Raised when a graph write operation fails."""
 
 
+def _driver_config(uri: str, use_certifi: bool) -> tuple[str, dict[str, Any], str]:
+    """Return the driver URI, extra driver kwargs and a trust-mode label.
+
+    The driver rejects trust options on a ``+s`` scheme, so with certifi on the
+    ``+s`` is dropped and encryption is requested explicitly. Certificate and
+    hostname verification stay on; ``+ssc`` and TrustAll are never used.
+    """
+    scheme = urlsplit(uri).scheme
+    if use_certifi and scheme.endswith("+s"):
+        plain_uri = scheme[:-2] + uri[len(scheme):]
+        kwargs = {
+            "encrypted": True,
+            "trusted_certificates": TrustCustomCAs(certifi.where()),
+        }
+        return plain_uri, kwargs, "certifi CA bundle"
+    if use_certifi:
+        return uri, {}, f"driver default, RC_NEO4J_USE_CERTIFI ignored for scheme {scheme}"
+    return uri, {}, "driver default"
+
+
 class GraphManager:
     """Async interface to the Neo4j knowledge graph.
 
@@ -51,8 +73,19 @@ class GraphManager:
     def __init__(
         self, uri: str, username: str, password: str, database: str | None = None
     ) -> None:
+        driver_uri, trust_kwargs, trust_mode = _driver_config(
+            uri, get_settings().neo4j_use_certifi
+        )
+        # Scheme and host only: the URI may carry credentials.
+        parts = urlsplit(uri)
+        logger.info(
+            "Neo4j TLS trust: %s (scheme=%s, host=%s)",
+            trust_mode,
+            parts.scheme,
+            parts.hostname,
+        )
         self._driver: AsyncDriver = AsyncGraphDatabase.driver(
-            uri, auth=(username, password)
+            driver_uri, auth=(username, password), **trust_kwargs
         )
         # None means the driver default database. New Aura instances name the
         # database after the instance id, so set NEO4J_DATABASE for those.
