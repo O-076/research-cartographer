@@ -150,6 +150,9 @@ class ExtractorAgent(BaseAgent):
                         f"<text>\n{combined_text}\n</text>\n"
                     ),
                     max_tokens=4096,
+                    agent="extractor",
+                    purpose="extract_claims",
+                    paper_id=paper_id,
                 )
             except Exception as exc:
                 logger.error(
@@ -173,7 +176,12 @@ class ExtractorAgent(BaseAgent):
             # 4. Convert to schema Claim with embedding
             for item in extracted:
                 try:
-                    embedding = await self.get_embedding(item.text)
+                    embedding = await self.get_embedding(
+                        item.text,
+                        agent="extractor",
+                        purpose="claim_embedding",
+                        paper_id=paper_id,
+                    )
                 except Exception as exc:
                     logger.warning(
                         "Embedding generation failed; using empty vector",
@@ -200,7 +208,12 @@ class ExtractorAgent(BaseAgent):
                 for c_name in item.concepts:
                     c_id = f"concept_{c_name.strip().lower().replace(' ', '_')}"
                     try:
-                        c_emb = await self.get_embedding(c_name)
+                        c_emb = await self.get_embedding(
+                            c_name,
+                            agent="extractor",
+                            purpose="concept_embedding",
+                            paper_id=paper_id,
+                        )
                     except Exception:
                         c_emb = []
                     concepts.append(Concept(id=c_id, name=c_name, embedding=c_emb))

@@ -123,6 +123,8 @@ class GapFinderAgent(BaseAgent):
                 raw_response = await self.chat_completion(
                     user_prompt=prompt,
                     max_tokens=4096,
+                    agent="gap_finder",
+                    purpose="find_gaps",
                 )
             except Exception as exc:
                 logger.error("LLM call failed during gap finding", extra={"error": str(exc)})
@@ -285,7 +287,9 @@ class GapFinderAgent(BaseAgent):
                 user_prompt=question,
                 system_prompt=system_prompt,
                 temperature=0.3,
-                json_mode=True
+                json_mode=True,
+                agent="gap_finder",
+                purpose="novelty_fallback",
             )
             
             import json

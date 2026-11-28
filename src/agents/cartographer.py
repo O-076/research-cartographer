@@ -406,7 +406,7 @@ class CartographerAgent(BaseAgent):
         sys_prompt = "Extract the paper's title, list of author full names, publication year (integer), and the abstract. Return strictly JSON: {\"title\": \"...\", \"authors\": [\"...\"], \"year\": 2023, \"abstract\": \"...\"}"
         try:
             import json
-            raw = await self.chat_completion(user_prompt=text_preview, system_prompt=sys_prompt, json_mode=True, temperature=0.1)
+            raw = await self.chat_completion(user_prompt=text_preview, system_prompt=sys_prompt, json_mode=True, temperature=0.1, agent="cartographer", purpose="paper_metadata", paper_id=paper_id)
             parsed = json.loads(raw)
             title = parsed.get("title", "Untitled")
             authors = parsed.get("authors", [])

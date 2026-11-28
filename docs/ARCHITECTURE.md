@@ -262,5 +262,14 @@ All required (the app fails at startup without them):
 Optional:
 - `NEO4J_DATABASE`: database name. Unset uses the driver default. New Aura instances use the instance id as the database name.
 - `RC_MODEL_EXTRACTOR`, `RC_MODEL_COMPARATOR`, `RC_MODEL_VERIFIER`, `RC_MODEL_GAP`, `RC_MODEL_REPORT`: per-role chat deployments. Each defaults to `AZURE_OPENAI_DEPLOYMENT`.
+- `RC_REASONING_EFFORT`: sent to gpt-5.x and o-series deployments only when set.
+- `RC_RUN_LABEL`: suffix for the run id.
+- `RC_PRICE_INPUT_PER_M`, `RC_PRICE_OUTPUT_PER_M`, `RC_PRICE_EMBED_PER_M`: read only by `scripts/usage_report.py`; cost is estimated only when all three are set.
+
+## Usage Ledger
+
+Every chat and embedding attempt, including failed and retried ones, appends one JSON line to `runs/<run_id>/usage.jsonl` (gitignored) with timestamp, agent, purpose, model (deployment), model_returned, paper_id, prompt_tokens, completion_tokens, reasoning_tokens, cached_tokens, latency_ms, attempt and status. `run_id` is the process start time in UTC plus `RC_RUN_LABEL`. `runs/<run_id>/manifest.json` holds `Settings.manifest()`, the embedding deployment, the sha256 of each system prompt and the git commit hash. `python scripts/usage_report.py [runs/<run_id>]` prints the totals.
+
+## Settings
 
 Thresholds, limits and API versions live in one frozen `Settings` object in `src/core/config.py`. Each field defaults to the value the code used before and can be overridden by `RC_` plus the upper-case field name, for example `RC_COMPARATOR_SIMILARITY_THRESHOLD`. Host, port and log level are constants in code.

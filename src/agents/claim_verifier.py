@@ -65,7 +65,9 @@ class ClaimVerifierAgent(BaseAgent):
 
         # 1. Embed the statement
         try:
-            stmt_embedding = await self.get_embedding(statement)
+            stmt_embedding = await self.get_embedding(
+                statement, agent="claim_verifier", purpose="statement_embedding"
+            )
         except Exception as exc:
             logger.error("Failed to embed statement", extra={"error": str(exc)})
             return empty
@@ -118,6 +120,8 @@ class ClaimVerifierAgent(BaseAgent):
                 json_mode=True,
                 max_tokens=1024,
                 temperature=0.1,
+                agent="claim_verifier",
+                purpose="verify_statement",
             )
             parsed = json.loads(raw)
             results = parsed.get("results", [])

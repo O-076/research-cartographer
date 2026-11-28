@@ -5,6 +5,7 @@ import os
 import pytest
 
 from src.core.config import get_settings
+from src.core.ledger import get_ledger
 
 FAKE_ENV = {
     "AZURE_OPENAI_ENDPOINT": "https://example.invalid/",
@@ -27,5 +28,7 @@ def clean_env(monkeypatch, tmp_path):
         monkeypatch.setenv(key, value)
     monkeypatch.setenv("RC_RUNS_DIR", str(tmp_path / "runs"))
     get_settings.cache_clear()
+    get_ledger.cache_clear()
     yield
     get_settings.cache_clear()
+    get_ledger.cache_clear()

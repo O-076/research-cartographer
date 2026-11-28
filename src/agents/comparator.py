@@ -166,6 +166,9 @@ class ComparatorAgent(BaseAgent):
                 raw_response = await self.chat_completion(
                     user_prompt=prompt,
                     max_tokens=4096,
+                    agent="comparator",
+                    purpose="compare_pairs",
+                    paper_id=batch[0][0].paper_id,
                 )
             except Exception as exc:
                 err_msg = str(exc)

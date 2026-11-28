@@ -56,6 +56,8 @@ class ConsensusExplainerAgent(BaseAgent):
             json_mode=False,
             max_tokens=256,
             temperature=0.3,
+            agent="consensus_explainer",
+            purpose="explain_consensus",
         )
         return raw.strip()
 

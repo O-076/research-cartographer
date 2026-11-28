@@ -11,7 +11,7 @@ from tests.fakes import FakeAgent, chat_response
 
 
 def _body(agent: FakeAgent, **kwargs) -> dict:
-    asyncio.run(agent.chat_completion("hello", **kwargs))
+    asyncio.run(agent.chat_completion("hello", agent="test", purpose="payload", **kwargs))
     return agent.requests[-1]["body"]
 
 
@@ -59,8 +59,8 @@ def test_role_deployment_and_api_versions(monkeypatch):
     monkeypatch.setenv("RC_MODEL_EXTRACTOR", "gpt-5.4-nano")
     base_agent.get_settings.cache_clear()
     agent = FakeAgent()
-    asyncio.run(agent.chat_completion("hi"))
-    asyncio.run(agent.get_embedding("hi"))
+    asyncio.run(agent.chat_completion("hi", agent="test", purpose="url"))
+    asyncio.run(agent.get_embedding("hi", agent="test", purpose="url"))
     chat_url, embed_url = agent.requests[0]["url"], agent.requests[1]["url"]
     assert chat_url == (
         "https://example.invalid/openai/deployments/gpt-5.4-nano/chat/completions"
@@ -78,7 +78,7 @@ def test_reasoning_warning_logged_once(monkeypatch, caplog):
         responses=[chat_response(reasoning_tokens=64), chat_response(reasoning_tokens=64)]
     )
     with caplog.at_level(logging.WARNING, logger="src.agents.base_agent"):
-        asyncio.run(agent.chat_completion("a"))
-        asyncio.run(agent.chat_completion("b"))
+        asyncio.run(agent.chat_completion("a", agent="test", purpose="warn"))
+        asyncio.run(agent.chat_completion("b", agent="test", purpose="warn"))
     warnings = [r for r in caplog.records if "reasoning tokens" in r.getMessage()]
     assert len(warnings) == 1

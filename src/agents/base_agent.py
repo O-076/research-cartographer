@@ -12,11 +12,15 @@ import json
 import logging
 import os
 import re
+import time
+from collections.abc import Awaitable, Callable
+from datetime import datetime, timezone
 from typing import Any, TypeVar
 
 import httpx
 from pydantic import BaseModel, ValidationError
 from tenacity import (
+    AsyncRetrying,
     retry,
     retry_if_exception_type,
     stop_after_attempt,
@@ -24,6 +28,7 @@ from tenacity import (
 )
 
 from src.core.config import Settings, get_settings
+from src.core.ledger import UsageLedger, get_ledger, usage_fields
 
 logger = logging.getLogger(__name__)
 
@@ -88,8 +93,10 @@ class BaseAgent:
         foundry_iq_key: str | None = None,
         foundry_iq_kb_id: str | None = None,
         settings: Settings | None = None,
+        ledger: UsageLedger | None = None,
     ) -> None:
         self._settings = settings or get_settings()
+        self._ledger = ledger or get_ledger()
         self._openai_endpoint = (
             azure_openai_endpoint
             or self._settings.azure_openai_endpoint
@@ -112,6 +119,11 @@ class BaseAgent:
 
         self._http_client: httpx.AsyncClient | None = None
 
+        if self.SYSTEM_PROMPT:
+            _safe_ledger_call(
+                self._ledger.register_prompt, type(self).__name__, self.SYSTEM_PROMPT
+            )
+
     # ------------------------------------------------------------------
     # Lifecycle
     # ------------------------------------------------------------------
@@ -132,14 +144,6 @@ class BaseAgent:
     # Azure OpenAI - Chat Completion
     # ------------------------------------------------------------------
 
-    @retry(
-        retry=retry_if_exception_type((httpx.RequestError, httpx.HTTPStatusError)),
-        stop=stop_after_attempt(MAX_RETRIES),
-        wait=wait_exponential(
-            multiplier=1, min=BACKOFF_MIN_SECONDS, max=BACKOFF_MAX_SECONDS
-        ),
-        reraise=True,
-    )
     async def chat_completion(
         self,
         user_prompt: str,
@@ -147,12 +151,21 @@ class BaseAgent:
         temperature: float = 0.1,
         max_tokens: int = 4096,
         json_mode: bool = True,
+        *,
+        agent: str,
+        purpose: str,
+        paper_id: str | None = None,
     ) -> str:
         """Send a chat completion request to Azure OpenAI.
 
-        Returns the raw text content of the first choice.
+        ``agent`` and ``purpose`` label the usage ledger row written for each
+        attempt. Returns the raw text content of the first choice.
         """
         system = system_prompt or self.SYSTEM_PROMPT
+        if system_prompt:
+            _safe_ledger_call(
+                self._ledger.register_prompt, f"{agent}.{purpose}", system_prompt
+            )
         messages: list[dict[str, str]] = [
             {"role": "system", "content": system},
             {"role": "user", "content": user_prompt},
@@ -169,7 +182,16 @@ class BaseAgent:
             "Content-Type": "application/json",
         }
 
-        data = await self._post_chat(url, body, headers)
+        data = await self._post_with_ledger(
+            self._post_chat,
+            url,
+            body,
+            headers,
+            model=self._openai_deployment,
+            agent=agent,
+            purpose=purpose,
+            paper_id=paper_id,
+        )
         self._check_reasoning_tokens(data.get("usage") or {})
         content = data["choices"][0]["message"]["content"]
         logger.debug("LLM raw response", extra={"response_length": len(content)})
@@ -240,15 +262,14 @@ class BaseAgent:
     # Azure OpenAI - Embeddings
     # ------------------------------------------------------------------
 
-    @retry(
-        retry=retry_if_exception_type((httpx.RequestError, httpx.HTTPStatusError)),
-        stop=stop_after_attempt(MAX_RETRIES),
-        wait=wait_exponential(
-            multiplier=1, min=BACKOFF_MIN_SECONDS, max=BACKOFF_MAX_SECONDS
-        ),
-        reraise=True,
-    )
-    async def get_embedding(self, text: str) -> list[float]:
+    async def get_embedding(
+        self,
+        text: str,
+        *,
+        agent: str,
+        purpose: str,
+        paper_id: str | None = None,
+    ) -> list[float]:
         """Generate a single embedding via the Azure OpenAI embedding deployment."""
         url = (
             f"{self._openai_endpoint}/openai/deployments/"
@@ -262,14 +283,83 @@ class BaseAgent:
         # No ``dimensions`` parameter: vectors keep the deployment's native size.
         body = {"input": text}
 
-        data = await self._post_embeddings(url, body, headers)
+        data = await self._post_with_ledger(
+            self._post_embeddings,
+            url,
+            body,
+            headers,
+            model=self._embedding_deployment,
+            agent=agent,
+            purpose=purpose,
+            paper_id=paper_id,
+        )
         embedding: list[float] = data["data"][0]["embedding"]
         return embedding
 
-    async def get_embeddings_batch(self, texts: list[str]) -> list[list[float]]:
+    async def get_embeddings_batch(
+        self,
+        texts: list[str],
+        *,
+        agent: str,
+        purpose: str,
+        paper_id: str | None = None,
+    ) -> list[list[float]]:
         """Generate embeddings for multiple texts in parallel."""
-        tasks = [self.get_embedding(text) for text in texts]
+        tasks = [
+            self.get_embedding(text, agent=agent, purpose=purpose, paper_id=paper_id)
+            for text in texts
+        ]
         return await asyncio.gather(*tasks)
+
+    # ------------------------------------------------------------------
+    # Retry loop with one usage ledger row per attempt
+    # ------------------------------------------------------------------
+
+    async def _post_with_ledger(
+        self,
+        post: Callable[[str, dict[str, Any], dict[str, str]], Awaitable[dict[str, Any]]],
+        url: str,
+        body: dict[str, Any],
+        headers: dict[str, str],
+        *,
+        model: str,
+        agent: str,
+        purpose: str,
+        paper_id: str | None,
+    ) -> dict[str, Any]:
+        """Run ``post`` under the retry policy and record every attempt."""
+        retrying = AsyncRetrying(
+            retry=retry_if_exception_type((httpx.RequestError, httpx.HTTPStatusError)),
+            stop=stop_after_attempt(MAX_RETRIES),
+            wait=wait_exponential(
+                multiplier=1, min=BACKOFF_MIN_SECONDS, max=BACKOFF_MAX_SECONDS
+            ),
+            reraise=True,
+        )
+        async for attempt in retrying:
+            with attempt:
+                started = time.perf_counter()
+                row: dict[str, Any] = {
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                    "agent": agent,
+                    "purpose": purpose,
+                    "model": model,
+                    "paper_id": paper_id,
+                    "attempt": attempt.retry_state.attempt_number,
+                }
+                try:
+                    data = await post(url, body, headers)
+                except Exception as exc:
+                    row["latency_ms"] = _elapsed_ms(started)
+                    row["status"] = _attempt_status(exc)
+                    _safe_ledger_call(self._ledger.record, row)
+                    raise
+                row["latency_ms"] = _elapsed_ms(started)
+                row["status"] = "ok"
+                row.update(usage_fields(data))
+                _safe_ledger_call(self._ledger.record, row)
+                return data
+        raise RuntimeError("Retry loop ended without a result")
 
     # ------------------------------------------------------------------
     # Foundry IQ - Knowledge Base Query
@@ -412,6 +502,29 @@ class BaseAgent:
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+def _elapsed_ms(started: float) -> int:
+    return round((time.perf_counter() - started) * 1000)
+
+
+def _attempt_status(exc: BaseException) -> str:
+    """Return the ledger status string for a failed attempt."""
+    if isinstance(exc, httpx.HTTPStatusError):
+        return f"http_{exc.response.status_code}"
+    if isinstance(exc, httpx.TimeoutException):
+        return "timeout"
+    if isinstance(exc, httpx.RequestError):
+        return "request_error"
+    return f"error_{type(exc).__name__}"
+
+
+def _safe_ledger_call(func: Callable[..., None], *args: Any) -> None:
+    """Never let a ledger write failure break an API call."""
+    try:
+        func(*args)
+    except Exception as exc:
+        logger.warning("Usage ledger write failed: %s", exc)
+
 
 def _required_env(name: str) -> str:
     """Read a required environment variable or raise."""

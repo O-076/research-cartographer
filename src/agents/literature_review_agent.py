@@ -72,6 +72,8 @@ class LiteratureReviewAgent(BaseAgent):
             json_mode=True,
             max_tokens=4096,
             temperature=0.2,
+            agent="literature_review",
+            purpose="generate_review",
         )
         try:
             parsed = json.loads(raw)

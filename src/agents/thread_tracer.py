@@ -57,6 +57,8 @@ class ThreadTracerAgent(BaseAgent):
             json_mode=False,
             max_tokens=512,
             temperature=0.3,
+            agent="thread_tracer",
+            purpose="trace_path",
         )
         return raw.strip()
 

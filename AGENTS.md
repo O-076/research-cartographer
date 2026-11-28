@@ -19,7 +19,7 @@ uvicorn src.api.main:app --reload       # serves the app on http://localhost:800
 python -m compileall -q src              # syntax check
 ruff check src                           # lint (4 pre-existing E402/E701 findings)
 black .                                  # format
-pytest                                   # no tests yet; collects nothing
+pytest                                   # tests/ only, no network
 ```
 
 On Windows the virtual environment is `.venv-win/`.
@@ -34,9 +34,12 @@ src/api/         main.py (app + lifespan), models.py (all Pydantic models),
                  limiter.py, routes/graph.py (GET/POST/WS), routes/upload.py
 src/graph/       graph_manager.py (all Cypher), schema.py, delta_emitter.py
 src/ingestion/   pdf_parser.py, foundry_uploader.py
-src/core/        config.py (frozen Settings: thresholds, limits, API versions, deployments)
+src/core/        config.py (frozen Settings: thresholds, limits, API versions, deployments),
+                 ledger.py (per-run usage.jsonl and manifest.json)
 src/frontend/    index.html, graph.js (single IIFE), styles.css
 docs/            ARCHITECTURE, DECISIONS, CONVENTIONS, ROADMAP
+scripts/         usage_report.py (summarizes runs/<run_id>/usage.jsonl)
+tests/           pytest suite, no network (fake client via _post_chat/_post_embeddings)
 scratch/         local-only debug scripts (gitignored)
 ```
 
@@ -47,6 +50,7 @@ scratch/         local-only debug scripts (gitignored)
   `emitter`, `consensus_explainer`, `claim_verifier`, `thread_tracer`, `literature_review`).
 - All request and response models live in `src/api/models.py`.
 - LLM calls go through `BaseAgent.chat_completion()`; embeddings through `BaseAgent.get_embedding()`.
+  Both require `agent=` and `purpose=` keyword arguments (pass `paper_id=` when known) for the usage ledger.
 - In `graph.js`, D3 replaces edge `source`/`target` strings with objects; resolve IDs with
   `typeof e.source === "object" ? e.source.id : e.source`.
 - Thresholds, limits and API versions live in `Settings` (`src/core/config.py`); read them with `get_settings()` at call time.
