@@ -137,6 +137,12 @@ class _StubCartographer:
             extra={"paper_id": paper_id},
         )
 
+    gap_run_active = False
+
+    async def find_gaps(self) -> dict[str, int]:
+        logger.warning("StubCartographer.find_gaps called; no processing will occur.")
+        return {"claims": 0, "questions": 0}
+
     async def close(self) -> None:
         pass
 

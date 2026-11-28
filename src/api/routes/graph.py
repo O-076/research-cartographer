@@ -13,6 +13,7 @@ from src.api.models import (
     VerificationResultItem, VerificationResponse,
     TracePathNode, TracePathEdge, TraceResponse,
     LiteratureReviewData, LiteratureReviewResponse, ReviewDownloadRequest,
+    GapRunResponse,
 )
 
 logger = logging.getLogger(__name__)
@@ -315,6 +316,24 @@ async def generate_review(request: Request) -> LiteratureReviewResponse:
         review=LiteratureReviewData(**review_dict),
         paper_count=len(review_data["papers"]),
     )
+
+
+# ---------------------------------------------------------------------------
+# REST - on-demand Gap Finder
+# ---------------------------------------------------------------------------
+
+@router.post("/gaps/run", response_model=GapRunResponse)
+async def run_gap_finder(request: Request) -> GapRunResponse:
+    """Run the Gap Finder once over the whole graph (RC_GAP_FINDER_MODE=on_demand).
+
+    Questions stream to WebSocket clients as they are found. Returns 409 while
+    another run is in progress.
+    """
+    cartographer = request.app.state.cartographer
+    if cartographer.gap_run_active:
+        raise HTTPException(409, "A Gap Finder run is already in progress")
+    result = await cartographer.find_gaps()
+    return GapRunResponse(**result)
 
 
 @router.post("/generate/review/docx")

@@ -1,8 +1,11 @@
 """Agent 3 - Gap Finder.
 
 Analyse the full claim graph and identify research questions that the
-corpus does not yet answer. Novelty scores are evaluated using the OpenAlex
-API for web grounding when OPENALEX_API_KEY is set, otherwise by the LLM.
+corpus does not yet answer. The same call gives 2 to 4 short search keywords
+per question. Novelty scores come from an OpenAlex search for those keywords
+when OPENALEX_API_KEY is set, otherwise from the LLM. Each question records
+its ``novelty_basis``: "openalex", "openalex_no_hits" (the search found
+nothing; the score is kept), "llm_fallback" or "deterministic".
 
 Output: ``AsyncGenerator[OpenQuestion, None]``
 """
@@ -17,7 +20,7 @@ from collections.abc import AsyncGenerator
 from typing import Any
 
 import httpx
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from src.agents.base_agent import BaseAgent, BudgetExceededError, LLMResponseError
 from src.core.config import get_settings
@@ -37,8 +40,14 @@ OPENALEX_USER_AGENT = "ResearchCartographer/1.0"
 # key cannot reach manifest.json.
 OPENALEX_KEY_ENV = "OPENALEX_API_KEY"
 
+# Novelty bases, also the keys of the per-process novelty source counters.
+OPENALEX, OPENALEX_NO_HITS = "openalex", "openalex_no_hits"
+LLM_FALLBACK, DETERMINISTIC = "llm_fallback", "deterministic"
+NOVELTY_BASES: tuple[str, ...] = (OPENALEX, OPENALEX_NO_HITS, LLM_FALLBACK, DETERMINISTIC)
+MAX_KEYWORDS = 4
+
 # Per-process count of where each novelty score came from.
-_novelty_sources: dict[str, int] = {"openalex": 0, "llm_fallback": 0, "deterministic": 0}
+_novelty_sources: dict[str, int] = dict.fromkeys(NOVELTY_BASES, 0)
 # Set once the missing-key warning has been logged in this process.
 _missing_key_warned = False
 
@@ -76,6 +85,18 @@ class IdentifiedGap(BaseModel):
     reasoning: str = Field(
         ..., description="Why this question is unanswered by the current corpus"
     )
+    keywords: list[str] = Field(
+        default_factory=list, description="2 to 4 short search keywords for the question"
+    )
+
+    @field_validator("keywords", mode="before")
+    @classmethod
+    def _clean_keywords(cls, value: Any) -> list[str]:
+        """Keep up to MAX_KEYWORDS non-empty strings; anything else gives no keywords."""
+        if not isinstance(value, list):
+            return []
+        words = [v.strip() for v in value if isinstance(v, str) and v.strip()]
+        return words[:MAX_KEYWORDS]
 
 
 # ---------------------------------------------------------------------------
@@ -96,10 +117,12 @@ RULES:
 - Each question must be concrete and falsifiable.
 - Do NOT restate existing findings as questions.
 - Limit your output to at most 8 high-quality questions.
+- For each question, give 2 to 4 short search keywords (one to three words each)
+  that a literature search engine would match against paper titles and abstracts.
 
 You MUST respond with valid JSON.
 Return a JSON object with a single key "gaps" whose value is an array.
-Each element must have: question, related_claim_ids, reasoning.
+Each element must have: question, related_claim_ids, reasoning, keywords.
 
 Example:
 {
@@ -107,7 +130,8 @@ Example:
     {
       "question": "Does model X generalise beyond benchmark Y?",
       "related_claim_ids": ["550e8400-e29b-41d4-a716-446655440000", "710b962e-041c-11e1-9234-0123456789ab"],
-      "reasoning": "Claim 550e8400... reports high accuracy on Y, but no other benchmarks were tested."
+      "reasoning": "Claim 550e8400... reports high accuracy on Y, but no other benchmarks were tested.",
+      "keywords": ["model X", "out-of-distribution generalization", "benchmark Y"]
     }
   ]
 }
@@ -181,7 +205,9 @@ class GapFinderAgent(BaseAgent):
                 if not related:
                     continue
 
-                novelty, web_evidence = await self._compute_novelty_score(gap.question)
+                novelty, web_evidence, basis = await self._compute_novelty_score(
+                    gap.question, gap.keywords
+                )
                 if novelty < get_settings().gap_min_novelty_score:
                     continue
 
@@ -192,6 +218,7 @@ class GapFinderAgent(BaseAgent):
                     related_claim_ids=related,
                     web_evidence=web_evidence,
                     status=QuestionStatus.OPEN.value,
+                    novelty_basis=basis,
                 )
                 results.append(question)
             return results
@@ -226,10 +253,8 @@ class GapFinderAgent(BaseAgent):
 
         logger.info("GapFinder finished")
         logger.info(
-            "novelty_sources openalex=%d llm_fallback=%d deterministic=%d",
-            _novelty_sources["openalex"],
-            _novelty_sources["llm_fallback"],
-            _novelty_sources["deterministic"],
+            "novelty_sources openalex=%d openalex_no_hits=%d llm_fallback=%d deterministic=%d",
+            *(_novelty_sources[basis] for basis in NOVELTY_BASES),
         )
 
     # ------------------------------------------------------------------
@@ -290,11 +315,15 @@ class GapFinderAgent(BaseAgent):
             transport=self._openalex_transport,
         )
 
-    async def _compute_novelty_score(self, question: str) -> tuple[float, str]:
-        """Query OpenAlex to determine novelty of the research question.
+    async def _compute_novelty_score(
+        self, question: str, keywords: list[str] | None = None
+    ) -> tuple[float, str, str]:
+        """Score the novelty of a research question.
 
-        Returns a tuple of (novelty_score, web_evidence). Without an
-        ``OPENALEX_API_KEY`` no request is made and the LLM fallback is used.
+        Returns (novelty_score, web_evidence, novelty_basis). OpenAlex is
+        searched with ``keywords``, never the question text. Without an
+        ``OPENALEX_API_KEY`` or without keywords no request is made and the
+        LLM fallback scores the question.
         """
         global _missing_key_warned
 
@@ -306,23 +335,28 @@ class GapFinderAgent(BaseAgent):
                     OPENALEX_KEY_ENV,
                 )
                 _missing_key_warned = True
+        elif not keywords:
+            logger.info("Gap has no search keywords; novelty uses the LLM fallback")
         else:
-            result = await self._query_openalex(question, api_key)
+            result = await self._query_openalex(keywords, api_key)
             if result is not None:
-                _novelty_sources["openalex"] += 1
+                _novelty_sources[result[2]] += 1
                 return result
 
         return await self._fallback_novelty(question)
 
     async def _query_openalex(
-        self, question: str, api_key: str
-    ) -> tuple[float, str] | None:
-        """Return (novelty, evidence) from OpenAlex, or None when it fails.
+        self, keywords: list[str], api_key: str
+    ) -> tuple[float, str, str] | None:
+        """Return (novelty, evidence, basis) from OpenAlex, or None when it fails.
 
-        The key travels in httpx ``params``. Nothing here logs the request URL.
+        The search string is the keywords joined by spaces, with punctuation
+        replaced by spaces. Zero hits keep novelty 0.95 with basis
+        "openalex_no_hits". The key travels in httpx ``params``. Nothing here
+        logs the request URL.
         """
         # OpenAlex crashes with 400 Bad Request if the search string contains punctuation
-        clean_query = re.sub(r'[^\w\s]', '', question)
+        clean_query = " ".join(re.sub(r"[^\w\s]", " ", " ".join(keywords)).split())
         params = {"search": clean_query, "api_key": api_key}
 
         async with self._lock:
@@ -345,8 +379,12 @@ class GapFinderAgent(BaseAgent):
                             else:
                                 novelty = max(0.1, 0.5 - (total_papers / 5000.0))
                                 
-                            evidence = f"OpenAlex found {total_papers} related papers. Calculated novelty: {novelty:.2f}."
-                            return round(novelty, 2), evidence
+                            evidence = (
+                                f"OpenAlex found {total_papers} related papers for keywords "
+                                f"'{clean_query}'. Calculated novelty: {novelty:.2f}."
+                            )
+                            basis = OPENALEX_NO_HITS if total_papers == 0 else OPENALEX
+                            return round(novelty, 2), evidence, basis
                         elif response.status_code == 429:
                             if attempt < 2:
                                 backoff = 1.0 * (2 ** attempt)
@@ -369,7 +407,7 @@ class GapFinderAgent(BaseAgent):
                     break
         return None
 
-    async def _fallback_novelty(self, question: str) -> tuple[float, str]:
+    async def _fallback_novelty(self, question: str) -> tuple[float, str, str]:
         """Estimate novelty with the LLM, or deterministically if that fails."""
         try:
             logger.info("Using LLM fallback for novelty scoring.")
@@ -387,8 +425,8 @@ class GapFinderAgent(BaseAgent):
             result = json.loads(response_text)
             novelty = round(min(max(float(result.get("score", 0.75)), 0.0), 0.95), 2)
             evidence = f"OpenAlex API unavailable. AI estimated novelty: {result.get('evidence', 'No explanation provided.')}"
-            _novelty_sources["llm_fallback"] += 1
-            return novelty, evidence
+            _novelty_sources[LLM_FALLBACK] += 1
+            return novelty, evidence, LLM_FALLBACK
 
         except BudgetExceededError:
             raise
@@ -397,5 +435,5 @@ class GapFinderAgent(BaseAgent):
             bucket = sum(ord(char) for char in question) % 61
             novelty = round(0.3 + bucket / 100, 2)
             evidence = f"Web search failed. Deterministic fallback score: {novelty:.2f}."
-            _novelty_sources["deterministic"] += 1
-            return novelty, evidence
+            _novelty_sources[DETERMINISTIC] += 1
+            return novelty, evidence, DETERMINISTIC

@@ -1,4 +1,5 @@
-"""OpenAlex novelty lookups: key in params, no mailto, keyless fallback, 429 retry, no key in logs."""
+"""OpenAlex novelty lookups: keyword search, novelty basis, key in params, no mailto,
+keyless fallback, 429 retry, no key in logs."""
 
 import asyncio
 import json
@@ -15,6 +16,8 @@ from tests.fakes import chat_response, fake
 
 KEY = "oa-test-key-7f3c9e21"
 FALLBACK = chat_response(json.dumps({"score": 0.8, "evidence": "Few studies."}))
+FALLBACK_RESULT = (0.8, "OpenAlex API unavailable. AI estimated novelty: Few studies.", "llm_fallback")
+KEYWORDS = ["model X", "beat-Y", "robustness!"]
 
 
 @pytest.fixture(autouse=True)
@@ -27,9 +30,7 @@ def fresh_state(monkeypatch) -> list[float]:
 
     monkeypatch.setattr(gap_finder, "_openalex_sleep", no_sleep)
     monkeypatch.setattr(gap_finder, "_missing_key_warned", False)
-    monkeypatch.setattr(
-        gap_finder, "_novelty_sources", {"openalex": 0, "llm_fallback": 0, "deterministic": 0}
-    )
+    monkeypatch.setattr(gap_finder, "_novelty_sources", dict.fromkeys(gap_finder.NOVELTY_BASES, 0))
     return sleeps
 
 
@@ -54,20 +55,23 @@ def test_key_sent_as_query_param_and_mailto_absent(monkeypatch):
     monkeypatch.setenv("OPENALEX_API_KEY", KEY)
     agent, calls = _agent(_ok(5))
 
-    novelty, evidence = asyncio.run(agent._compute_novelty_score("Does X, really, beat Y?"))
+    novelty, evidence, basis = asyncio.run(
+        agent._compute_novelty_score("Does X, really, beat Y?", KEYWORDS)
+    )
 
     (request,) = calls
     assert request.url.host == "api.openalex.org"
     assert request.url.params["api_key"] == KEY
-    assert request.url.params["search"] == "Does X really beat Y"
+    assert request.url.params["search"] == "model X beat Y robustness"
+    assert "really" not in str(request.url)
     assert "mailto" not in request.url.params
     assert "mailto" not in str(request.url)
     assert "mailto" not in request.headers["User-Agent"]
     assert evidence.startswith("OpenAlex found 5 related papers")
-    assert novelty == 0.75
+    assert (novelty, basis) == (0.75, "openalex")
     assert agent.requests == []  # no LLM fallback
     assert gap_finder.novelty_source_counts() == {
-        "openalex": 1, "llm_fallback": 0, "deterministic": 0
+        "openalex": 1, "openalex_no_hits": 0, "llm_fallback": 0, "deterministic": 0
     }
 
 
@@ -78,11 +82,11 @@ def test_missing_key_makes_no_request_and_warns_once(monkeypatch, caplog, value)
     agent, calls = _agent(_ok(5), responses=[FALLBACK, FALLBACK])
 
     with caplog.at_level(logging.WARNING, logger="src.agents.gap_finder"):
-        first = asyncio.run(agent._compute_novelty_score("Question one?"))
-        second = asyncio.run(agent._compute_novelty_score("Question two?"))
+        first = asyncio.run(agent._compute_novelty_score("Question one?", KEYWORDS))
+        second = asyncio.run(agent._compute_novelty_score("Question two?", KEYWORDS))
 
     assert calls == []
-    assert first == second == (0.8, "OpenAlex API unavailable. AI estimated novelty: Few studies.")
+    assert first == second == FALLBACK_RESULT
     assert [r["body"]["messages"][1]["content"] for r in agent.requests] == [
         "Question one?", "Question two?"
     ]
@@ -96,13 +100,13 @@ def test_429_retries_then_falls_back(monkeypatch, fresh_state):
     monkeypatch.setenv("OPENALEX_API_KEY", KEY)
     agent, calls = _agent(lambda request: httpx.Response(429))
 
-    novelty, evidence = asyncio.run(agent._compute_novelty_score("Rate limited?"))
+    result = asyncio.run(agent._compute_novelty_score("Rate limited?", KEYWORDS))
 
     assert len(calls) == 3
     assert fresh_state == [0.1, 1.0, 2.0]  # throttle, then two backoffs
-    assert (novelty, evidence) == (0.8, "OpenAlex API unavailable. AI estimated novelty: Few studies.")
+    assert result == FALLBACK_RESULT
     assert gap_finder.novelty_source_counts() == {
-        "openalex": 0, "llm_fallback": 1, "deterministic": 0
+        "openalex": 0, "openalex_no_hits": 0, "llm_fallback": 1, "deterministic": 0
     }
 
 
@@ -111,8 +115,10 @@ def test_key_appears_in_no_log_message(monkeypatch, caplog):
     monkeypatch.setenv("OPENALEX_API_KEY", KEY)
     claims = [Claim(paper_id="p1", text="A"), Claim(paper_id="p2", text="B")]
     gaps = chat_response(json.dumps({"gaps": [
-        {"question": "Gap one?", "related_claim_ids": [claims[0].id], "reasoning": "r"},
-        {"question": "Gap two?", "related_claim_ids": [claims[1].id], "reasoning": "r"},
+        {"question": "Gap one?", "related_claim_ids": [claims[0].id], "reasoning": "r",
+         "keywords": ["kw one"]},
+        {"question": "Gap two?", "related_claim_ids": [claims[1].id], "reasoning": "r",
+         "keywords": ["kw two"]},
     ]}))
     replies = iter([
         httpx.ConnectError(f"cannot reach {KEY}"),  # error text carrying the key
@@ -138,7 +144,8 @@ def test_key_appears_in_no_log_message(monkeypatch, caplog):
     assert logging.getLogger("httpx").level == logging.WARNING
     assert logging.getLogger("httpcore").level == logging.WARNING
     assert any(
-        r.getMessage() == "novelty_sources openalex=1 llm_fallback=1 deterministic=0"
+        r.getMessage()
+        == "novelty_sources openalex=0 openalex_no_hits=1 llm_fallback=1 deterministic=0"
         for r in caplog.records
     )
     assert any(r.name == "src.agents.gap_finder" and r.levelno == logging.DEBUG
@@ -155,6 +162,57 @@ def test_httpx_would_log_key_at_info(monkeypatch, caplog):
     agent, _ = _agent(_ok(1))
 
     with caplog.at_level(logging.INFO, logger="httpx"):
-        asyncio.run(agent._compute_novelty_score("Control?"))
+        asyncio.run(agent._compute_novelty_score("Control?", KEYWORDS))
 
     assert any(KEY in r.getMessage() for r in caplog.records if r.name == "httpx")
+
+
+def test_zero_hits_keep_the_score_with_no_hits_basis(monkeypatch):
+    monkeypatch.setenv("OPENALEX_API_KEY", KEY)
+    agent, calls = _agent(_ok(0))
+    novelty, evidence, basis = asyncio.run(
+        agent._compute_novelty_score("Is Q open?", ["sparse routing", "Q"])
+    )
+    assert (novelty, basis) == (0.95, "openalex_no_hits")
+    assert "OpenAlex found 0 related papers for keywords 'sparse routing Q'" in evidence
+    assert calls[0].url.params["search"] == "sparse routing Q"
+    assert agent.requests == []
+    counts = gap_finder.novelty_source_counts()
+    assert (counts["openalex"], counts["openalex_no_hits"]) == (0, 1)
+
+
+def test_no_keywords_makes_no_request_and_uses_the_fallback(monkeypatch):
+    monkeypatch.setenv("OPENALEX_API_KEY", KEY)
+    agent, calls = _agent(_ok(5))
+    assert asyncio.run(agent._compute_novelty_score("No keywords?", [])) == FALLBACK_RESULT
+    assert calls == []
+
+
+def test_failed_fallback_is_labelled_deterministic():
+    agent, _ = _agent(_ok(5), responses=[chat_response("not json")])
+    _, evidence, basis = asyncio.run(agent._compute_novelty_score("Anything?", KEYWORDS))
+    assert basis == "deterministic" and evidence.startswith("Web search failed")
+
+
+def test_run_sends_keywords_and_stores_the_basis(monkeypatch):
+    monkeypatch.setenv("OPENALEX_API_KEY", KEY)
+    claims = [Claim(paper_id="p1", text="A"), Claim(paper_id="p2", text="B")]
+    question = "Does sparse routing, in model Omicron, transfer to speech tasks?"
+    gaps = chat_response(json.dumps({"gaps": [{
+        "question": question, "related_claim_ids": [claims[0].id], "reasoning": "r",
+        "keywords": [" sparse routing ", "speech recognition", "", 7, "Omicron", "transfer", "x"],
+    }]}))
+    agent, calls = _agent(_ok(12), responses=[gaps])
+
+    async def collect():
+        return [q async for q in agent.run(claims)]
+
+    (q,) = asyncio.run(collect())
+    (request,) = calls
+    assert request.url.params["search"] == "sparse routing speech recognition Omicron transfer"
+    assert "Does" not in request.url.params["search"]
+    assert (q.novelty_score, q.novelty_basis) == (0.65, "openalex")
+    from src.graph.schema import question_to_props
+    assert question_to_props(q)["novelty_basis"] == "openalex"
+    prompt = agent.requests[0]["body"]["messages"][0]["content"]
+    assert "2 to 4 short search keywords" in prompt

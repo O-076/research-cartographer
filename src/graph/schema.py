@@ -152,6 +152,9 @@ class OpenQuestion:
     related_claim_ids: list[str] = field(default_factory=list)
     web_evidence: str = ""
     status: str = QuestionStatus.OPEN.value
+    # Where novelty_score came from: "openalex", "openalex_no_hits" (zero
+    # OpenAlex results), "llm_fallback" or "deterministic".
+    novelty_basis: str = ""
     created_at: datetime = field(default_factory=_utcnow)
 
 
@@ -252,6 +255,7 @@ def question_to_props(question: OpenQuestion) -> dict:
         "related_claim_ids": question.related_claim_ids,
         "web_evidence": question.web_evidence,
         "status": question.status,
+        "novelty_basis": question.novelty_basis,
         "created_at": question.created_at.isoformat(),
     }
 

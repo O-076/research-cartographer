@@ -5,6 +5,10 @@ Coordinates the full ingestion pipeline:
     parse PDF → upload to Foundry IQ → Extract claims → Classify kinds →
     merge concepts → write claims and concepts → Compare → Gap Find
 
+The Gap Finder step runs per upload only with RC_GAP_FINDER_MODE=per_upload.
+In the default on_demand mode it runs through ``find_gaps()`` (POST
+/gaps/run or scripts/run_gaps.py), once over the whole graph.
+
 Claims are written once extraction and classification finish, because the
 kind is stored on each Claim node, and concepts once the paper's concepts
 are merged.
@@ -73,6 +77,8 @@ class CartographerAgent(BaseAgent):
 
         # Per-paper state tracking
         self._paper_states: dict[str, PipelineStatus] = {}
+        # Held while find_gaps() runs, so POST /gaps/run can refuse a second run.
+        self._gap_lock = asyncio.Lock()
 
         # Pipeline work queue
         self._queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
@@ -355,50 +361,15 @@ class CartographerAgent(BaseAgent):
 
             await self._set_status(paper_id, PipelineStatus.EDGES_READY)
 
-            # 5. Find gaps
-            await self._set_status(paper_id, PipelineStatus.GAP_FINDING)
-
-            all_claim_dicts = await self._graph.get_all_claims()
-            all_claims_for_gaps = [
-                Claim(
-                    id=d["id"],
-                    paper_id=d.get("paper_id", ""),
-                    text=d.get("text", ""),
-                    type=d.get("type", "finding"),
-                    confidence=d.get("confidence", 0.0),
-                    section=d.get("section", "unknown"),
-                    embedding=d.get("embedding", []),
-                    kind=d.get("kind") or "finding",
+            # 5. Find gaps (per_upload mode only; on_demand uses find_gaps())
+            if get_settings().gap_finder_mode == "per_upload":
+                await self._set_status(paper_id, PipelineStatus.GAP_FINDING)
+                gaps = await self.find_gaps()
+                summary["questions"] = gaps["questions"]
+                logger.info(
+                    "Open questions found",
+                    extra={"paper_id": paper_id, "count": gaps["questions"]},
                 )
-                for d in all_claim_dicts
-            ]
-            compared = kind_filter()
-            all_claims_for_gaps = [c for c in all_claims_for_gaps if compared(c)]
-
-            existing_questions = await self._graph.get_open_questions()
-
-            gap_finder = self._get_gap_finder()
-            question_count = 0
-            async for question in gap_finder.run(all_claims_for_gaps, existing_questions):
-                await self._graph.upsert_question(question)
-                await self._delta.emit_question_added(question_to_props(question))
-                
-                for claim_id in question.related_claim_ids:
-                    await self._delta.emit_edge_added({
-                        "id": f"{question.id}:GAPS:{claim_id}",
-                        "source": question.id,
-                        "target": claim_id,
-                        "rel_type": "GAPS",
-                        "type": "gaps"
-                    })
-                
-                question_count += 1
-
-            summary["questions"] = question_count
-            logger.info(
-                "Open questions found",
-                extra={"paper_id": paper_id, "count": question_count},
-            )
 
             # 6. Done
             await self._set_status(paper_id, PipelineStatus.COMPLETE)
@@ -429,6 +400,57 @@ class CartographerAgent(BaseAgent):
             summary["status"] = PipelineStatus.ERROR.value
 
         return summary
+
+    @property
+    def gap_run_active(self) -> bool:
+        """True while find_gaps() runs."""
+        return self._gap_lock.locked()
+
+    async def find_gaps(self) -> dict[str, int]:
+        """Run the Gap Finder once over every claim in the graph.
+
+        Only claims whose kind is in RC_COMPARE_KINDS are used. Questions are
+        written and emitted as they are found. Returns the number of claims
+        given to the Gap Finder and of questions written.
+        ``BudgetExceededError`` propagates.
+        """
+        async with self._gap_lock:
+            all_claim_dicts = await self._graph.get_all_claims()
+            all_claims_for_gaps = [
+                Claim(
+                    id=d["id"],
+                    paper_id=d.get("paper_id", ""),
+                    text=d.get("text", ""),
+                    type=d.get("type", "finding"),
+                    confidence=d.get("confidence", 0.0),
+                    section=d.get("section", "unknown"),
+                    embedding=d.get("embedding", []),
+                    kind=d.get("kind") or "finding",
+                )
+                for d in all_claim_dicts
+            ]
+            compared = kind_filter()
+            all_claims_for_gaps = [c for c in all_claims_for_gaps if compared(c)]
+
+            existing_questions = await self._graph.get_open_questions()
+
+            gap_finder = self._get_gap_finder()
+            question_count = 0
+            async for question in gap_finder.run(all_claims_for_gaps, existing_questions):
+                await self._graph.upsert_question(question)
+                await self._delta.emit_question_added(question_to_props(question))
+
+                for claim_id in question.related_claim_ids:
+                    await self._delta.emit_edge_added({
+                        "id": f"{question.id}:GAPS:{claim_id}",
+                        "source": question.id,
+                        "target": claim_id,
+                        "rel_type": "GAPS",
+                        "type": "gaps"
+                    })
+
+                question_count += 1
+            return {"claims": len(all_claims_for_gaps), "questions": question_count}
 
     async def _write_edge(self, edge: Edge) -> bool:
         """Write one comparator edge and emit its delta.

@@ -128,6 +128,13 @@ class LiteratureReviewResponse(BaseModel):
     paper_count: int
 
 
+class GapRunResponse(BaseModel):
+    """Response for POST /gaps/run."""
+
+    claims: int  # claims given to the Gap Finder (kinds in RC_COMPARE_KINDS)
+    questions: int  # open questions written
+
+
 class ReviewDownloadRequest(BaseModel):
     """Body for POST /generate/review/docx."""
     review: dict[str, Any]
@@ -175,6 +182,7 @@ class QuestionData(BaseModel):
     related_claim_ids: list[str] = Field(default_factory=list)
     web_evidence: str = ""
     status: str = "open"
+    novelty_basis: str = ""
 
 
 class DeltaEvent(BaseModel):

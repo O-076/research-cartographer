@@ -17,6 +17,7 @@ When a paper is uploaded, the graph updates live: claim nodes appear, edges form
 | Research thread tracer | `GET /trace` |
 | Literature review and .docx download | `POST /generate/review`, `POST /generate/review/docx` |
 | Claim kinds (finding, design_choice, trivia, background); only `RC_COMPARE_KINDS` are compared | `src/agents/claim_classifier.py` |
+| On-demand Gap Finder with keyword novelty search | `POST /gaps/run`, `scripts/run_gaps.py` |
 
 ## Known gaps
 

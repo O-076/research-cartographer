@@ -18,7 +18,7 @@ from __future__ import annotations
 import os
 from collections.abc import Mapping
 from functools import lru_cache
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, field_validator
 
@@ -95,6 +95,9 @@ class Settings(BaseModel):
     # Gap finder (src/agents/gap_finder.py)
     gap_claims_per_call: int = 30
     gap_min_novelty_score: float = 0.0
+    # "on_demand": the Gap Finder runs only through POST /gaps/run or
+    # scripts/run_gaps.py; "per_upload": after every paper, as before.
+    gap_finder_mode: Literal["on_demand", "per_upload"] = "on_demand"
 
     # PDF chunking (src/ingestion/pdf_parser.py)
     chunk_size_tokens: int = 500

@@ -96,7 +96,7 @@ Orchestrates the pipeline as a single async method `process_paper()`. Steps:
 4. Upload chunks to Foundry IQ (skipped when no uploader is configured, which is the current default)
 5. Run Extractor, then the claim kind classifier, then merge the paper's concepts (`src/graph/concept_merge.py`); claims, concepts and links are written once all three finish
 6. Run Comparator against all existing claims, comparing only claims whose kind is in `RC_COMPARE_KINDS`
-7. Run Gap Finder against the full claim set
+7. Run Gap Finder against the full claim set, only with `RC_GAP_FINDER_MODE=per_upload`. In the default `on_demand` mode the paper goes from `edges_ready` to `complete`, and the Gap Finder runs through `CartographerAgent.find_gaps()` (`POST /gaps/run` or `python scripts/run_gaps.py`), once over the whole graph
 8. Mark pipeline complete
 
 Tracks per-paper state through: `QUEUED -> EXTRACTING -> CLAIMS_READY -> COMPARING -> EDGES_READY -> GAP_FINDING -> COMPLETE` (or `ERROR`). Each transition emits a `paper_status` WebSocket event and updates the Neo4j Paper node.
@@ -113,7 +113,7 @@ Runs after extraction and quote verification. Sends claims in numbered batches o
 Compares new claims against all existing claims from other papers. Uses a cosine similarity pre-filter (`Settings.comparator_similarity_threshold`, 0.35) and per-claim top-k (`Settings.comparator_top_k`, 5) to avoid sending every pair to the LLM; pairs are batched by paper pair. The system prompt is a strict rubric (most pairs are NONE; shared topic or benchmark is not a relation) that stays byte-identical across calls so the prompt cache can reuse it. The user message lists numbered pairs, each with paper title and claim text for claim A and claim B; claim ids are never sent. The model answers `{"r": [[n, relation, direction, strength, reason], ...]}` with JSON mode when the deployment supports it, listing only non-NONE pairs. Rows with an unknown pair number, relation (SUPPORTS, CONTRADICTS, REPLICATES, EXTENDS, REFINES), direction ("ab" or "ba") or a strength outside [0, 1] are rejected with one WARNING per batch. Harmless variations are normalized first: the relation is stripped and upper-cased, the direction is lower-cased with non-letters removed ("a b" and "A_B" become "ab"), and a numeric string strength is parsed as a float; any row labelled NONE is skipped; pair numbers map back to claim ids in code. `max_completion_tokens` is `comparator_tokens_per_pair` (40) per pair plus `comparator_tokens_base` (4000 while the comparator effort is set and not `none`, else 50, unless `RC_COMPARATOR_TOKENS_BASE` is set). Edges are written to Neo4j with a strength score and reasoning text.
 
 **Gap Finder (`gap_finder.py`)**
-Takes all claims in the graph, prompts the LLM to identify open research questions, then scores novelty by querying the OpenAlex API. Questions with high novelty scores are written as `OpenQuestion` nodes linked to their related claims.
+Takes all claims in the graph whose kind is in `RC_COMPARE_KINDS`, prompts the LLM to identify open research questions, and in the same call asks for 2 to 4 short search keywords per question. Novelty is scored by an OpenAlex search for the keywords (never the question text). Each question stores `novelty_basis`: `openalex`, `openalex_no_hits` (zero results; the score of 0.95 is kept), `llm_fallback` (no key, no keywords, or OpenAlex failed) or `deterministic` (the LLM fallback failed too). Questions are written as `OpenQuestion` nodes linked to their related claims.
 
 ### Interactive Agents (triggered by user actions)
 
@@ -204,6 +204,7 @@ All agents are stored on `app.state` and accessed by route handlers via `request
 | GET    | `/verify?statement={text}`        | `VerificationResponse`     |
 | GET    | `/trace?from_id={id}&to_id={id}`  | `TraceResponse`            |
 | POST   | `/generate/review`                | `LiteratureReviewResponse` |
+| POST   | `/gaps/run`                       | `GapRunResponse` (409 while a run is in progress) |
 | POST   | `/generate/review/docx`           | `.docx` binary             |
 | WS     | `/ws/graph`                       | delta event stream         |
 
@@ -264,7 +265,7 @@ All required (the app fails at startup without them):
 Optional:
 - `AZURE_FOUNDRY_IQ_ENDPOINT`, `AZURE_FOUNDRY_IQ_KEY`, `AZURE_FOUNDRY_IQ_KB_ID`: Foundry IQ, used only when all three are set and `RC_FOUNDRY_ENABLED` is true.
 - `RC_FOUNDRY_ENABLED`: Foundry IQ switch, default true.
-- `OPENALEX_API_KEY`: OpenAlex key for Gap Finder novelty scoring, read from the environment at call time and kept out of `Settings` and `manifest.json`. It is sent as the `api_key` query parameter; the `httpx` and `httpcore` loggers run at WARNING so request URLs are never logged. Unset or empty makes no OpenAlex request, logs one warning per process and uses the LLM fallback. Each finished Gap Finder run logs `novelty_sources openalex=N llm_fallback=N deterministic=N` (per-process totals).
+- `OPENALEX_API_KEY`: OpenAlex key for Gap Finder novelty scoring, read from the environment at call time and kept out of `Settings` and `manifest.json`. It is sent as the `api_key` query parameter; the `httpx` and `httpcore` loggers run at WARNING so request URLs are never logged. Unset or empty makes no OpenAlex request, logs one warning per process and uses the LLM fallback. Each finished Gap Finder run logs `novelty_sources openalex=N openalex_no_hits=N llm_fallback=N deterministic=N` (per-process totals); `openalex` counts only searches with at least one result.
 - `NEO4J_DATABASE`: database name. Unset uses the driver default. New Aura instances use the instance id as the database name.
 - `RC_NEO4J_USE_CERTIFI`: default false. When true and `NEO4J_URI` uses a `+s` scheme, the driver connects with the plain scheme, `encrypted=True` and the certifi CA bundle instead of the OS certificate store. Use it when the OS store cannot verify the Aura certificate. Full verification is kept.
 - `RC_MODEL_EXTRACTOR`, `RC_MODEL_COMPARATOR`, `RC_MODEL_VERIFIER`, `RC_MODEL_GAP`, `RC_MODEL_REPORT`, `RC_MODEL_CLASSIFIER`: per-role chat deployments. Each defaults to `AZURE_OPENAI_DEPLOYMENT`.
@@ -273,6 +274,7 @@ Optional:
 - `RC_COMPARE_KINDS`: default `finding,design_choice`. Comma-separated claim kinds that candidate selection and the Gap Finder use. Claims of other kinds are stored but never compared. An unknown kind fails at startup.
 - `RC_CLASSIFIER_CLAIMS_PER_CALL` (default 25) and `RC_CLASSIFIER_MAX_TOKENS` (default 4000): claim kind classifier batch size and `max_completion_tokens`.
 - `RC_CONCEPT_MERGE_THRESHOLD`: default 0.92. Before a paper's concepts are written, concepts whose normalized names match (case, punctuation and one trailing plural "s" ignored) or whose embeddings have cosine similarity at or above this value merge into one, named by the most frequent surface name. Concept ids come from the normalized name, so the same concept from another paper reaches the same node. One INFO line per paper ("Concepts merged") gives the counts before and after and each merge.
+- `RC_GAP_FINDER_MODE`: `on_demand` (default) or `per_upload`. In `on_demand` mode uploads skip the Gap Finder; `POST /gaps/run` or `python scripts/run_gaps.py [--max-usd 1.00]` runs it once over the whole graph. `per_upload` runs it after every paper, as before.
 - `RC_RUN_LABEL`: suffix for the run id.
 - `RC_MAX_RUN_USD`: spend cap in USD for one run (process). Unset means no cap. Before every chat and embedding request, if the ledger total is at or above the cap, `BudgetExceededError` is raised and nothing is sent; requests already in flight finish. The Cartographer then sets the paper to `error` with `status_reason` "budget", sends one `paper_status` event carrying `reason: "budget"` and stops. Claims and edges already written stay.
 - `RC_EXTRACTOR_RETRY_MAX_TOKENS`: default 12000. An extraction reply cut off with finish_reason "length" (first attempt at 4096 tokens, unchanged so other cache keys stay the same) is retried once with this limit (ledger purpose `extract_claims_retry`). If the retry is cut off too, the batch is split into two halves at the chunk or sentence boundary nearest the middle and each half is extracted once at this limit (`extract_claims_half`); a half that is still cut off is skipped with a WARNING. Truncated replies are never cached, so a rerun resends the first attempt.
