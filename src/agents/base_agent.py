@@ -31,7 +31,8 @@ from tenacity import (
 )
 
 from src.core.config import Settings, get_settings
-from src.core.ledger import UsageLedger, get_ledger, usage_fields
+from src.core.ledger import CACHE_HIT_STATUS, UsageLedger, get_ledger, usage_fields
+from src.core.llm_cache import ResponseCache, cache_key
 
 logger = logging.getLogger(__name__)
 
@@ -207,6 +208,9 @@ class BaseAgent:
         )
 
         self._http_client: httpx.AsyncClient | None = None
+        self._cache: ResponseCache | None = (
+            ResponseCache(self._settings.llm_cache_dir) if self._settings.llm_cache else None
+        )
 
         if self.SYSTEM_PROMPT:
             _safe_ledger_call(
@@ -289,6 +293,8 @@ class BaseAgent:
             body,
             headers,
             model=self._openai_deployment,
+            api_version=self._settings.chat_api_version,
+            cacheable=_chat_cacheable,
             agent=agent,
             purpose=purpose,
             paper_id=paper_id,
@@ -408,6 +414,8 @@ class BaseAgent:
             body,
             headers,
             model=self._embedding_deployment,
+            api_version=self._settings.embeddings_api_version,
+            cacheable=_embedding_cacheable,
             agent=agent,
             purpose=purpose,
             paper_id=paper_id,
@@ -442,11 +450,39 @@ class BaseAgent:
         headers: dict[str, str],
         *,
         model: str,
+        api_version: str,
+        cacheable: Callable[[dict[str, Any]], bool],
         agent: str,
         purpose: str,
         paper_id: str | None,
     ) -> dict[str, Any]:
-        """Run ``post`` under the retry policy and record every attempt."""
+        """Run ``post`` under the retry policy and record every attempt.
+
+        With RC_LLM_CACHE on, a cached body is returned without a request and
+        recorded as a ``cache_hit`` row at zero cost. Cache hits are served
+        even when the spend cap is reached, since they cost nothing. A fresh
+        body is stored only when ``cacheable(body)`` is true.
+        """
+        key: str | None = None
+        if self._cache is not None:
+            key = cache_key(model, api_version, body)
+            started = time.perf_counter()
+            hit = self._cache.get(key)
+            if hit is not None:
+                row = {
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                    "agent": agent,
+                    "purpose": purpose,
+                    "model": model,
+                    "paper_id": paper_id,
+                    "attempt": None,
+                    "latency_ms": _elapsed_ms(started),
+                    "status": CACHE_HIT_STATUS,
+                    **usage_fields(hit),
+                }
+                _safe_ledger_call(self._ledger.record, row)
+                return hit
+
         retrying = AsyncRetrying(**_retry_policy())
         async for attempt in retrying:
             with attempt:
@@ -471,6 +507,11 @@ class BaseAgent:
                 row["status"] = "ok"
                 row.update(usage_fields(data))
                 _safe_ledger_call(self._ledger.record, row)
+                if key is not None and cacheable(data):
+                    try:
+                        self._cache.put(key, data)
+                    except OSError as exc:
+                        logger.warning("LLM cache write failed: %s", exc)
                 return data
         raise RuntimeError("Retry loop ended without a result")
 
@@ -645,6 +686,23 @@ def _attempt_status(exc: BaseException) -> str:
     if isinstance(exc, httpx.RequestError):
         return "request_error"
     return f"error_{type(exc).__name__}"
+
+
+def _chat_cacheable(data: dict[str, Any]) -> bool:
+    """Cache a chat reply only when it finished and has non-empty content."""
+    choice = (data.get("choices") or [{}])[0] or {}
+    content = (choice.get("message") or {}).get("content")
+    return (
+        choice.get("finish_reason") != "length"
+        and isinstance(content, str)
+        and bool(content.strip())
+    )
+
+
+def _embedding_cacheable(data: dict[str, Any]) -> bool:
+    """Cache an embedding reply only when it holds a non-empty vector."""
+    items = data.get("data") or [{}]
+    return bool((items[0] or {}).get("embedding"))
 
 
 def _safe_ledger_call(func: Callable[..., None], *args: Any) -> None:

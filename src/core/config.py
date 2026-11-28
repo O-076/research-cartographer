@@ -99,6 +99,11 @@ class Settings(BaseModel):
     # before every chat and embedding request against the ledger total.
     max_run_usd: float | None = None
 
+    # Response cache (src/core/llm_cache.py). Off in the app by default; the
+    # dev scripts turn it on. A relative directory is under the project root.
+    llm_cache: bool = False
+    llm_cache_dir: str = ".cache/llm"
+
     @field_validator("azure_openai_endpoint")
     @classmethod
     def _strip_trailing_slash(cls, value: str | None) -> str | None:

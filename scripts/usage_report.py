@@ -10,6 +10,9 @@ cache hit rate. Cost is computed from config/prices.json (USD per 1M tokens,
 cached prompt tokens at the cached rate, reasoning tokens inside completion
 tokens at the output rate). Rows whose deployment has no price are counted
 but left out of the cost, and the deployments are listed.
+
+Response cache hits (status "cache_hit", RC_LLM_CACHE) are counted in the
+hits column, not in calls or tokens; saved_usd is what they would have cost.
 """
 
 from __future__ import annotations
@@ -26,7 +29,11 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from src.core.prices import Prices, load_prices, row_cost  # noqa: E402
 
-COUNTERS = ("calls", "failed", "prompt", "cached", "completion", "reasoning", "cost_usd")
+COUNTERS = (
+    "calls", "hits", "failed", "prompt", "cached", "completion", "reasoning",
+    "cost_usd", "saved_usd",
+)
+CACHE_HIT = "cache_hit"
 
 
 def latest_run(runs_dir: Path) -> Path:
@@ -60,6 +67,10 @@ def new_totals() -> dict:
 
 
 def add(totals: dict, row: dict, cost: float | None) -> None:
+    if row.get("status") == CACHE_HIT:
+        totals["hits"] += 1
+        totals["saved_usd"] += cost or 0.0
+        return
     totals["calls"] += 1
     if row.get("status") != "ok":
         totals["failed"] += 1
@@ -133,6 +144,9 @@ def main() -> None:
     print(
         f"Cost USD: chat {chat['cost_usd']:.4f}  embeddings {embed['cost_usd']:.4f}  "
         f"total {total['cost_usd']:.4f}"
+    )
+    print(
+        f"Response cache hits: {total['hits']}  saved USD: {total['saved_usd']:.4f}"
     )
     if s["unpriced"]:
         listed = ", ".join(f"{m} ({n} rows)" for m, n in sorted(s["unpriced"].items()))

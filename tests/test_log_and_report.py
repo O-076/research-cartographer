@@ -96,3 +96,21 @@ def test_usage_report_prices_rows_from_prices_file(tmp_path, monkeypatch, capsys
     out = capsys.readouterr().out
     assert "total 0.7500" in out
     assert "mystery (1 rows)" in out
+
+
+def test_usage_report_counts_cache_hits_and_saved_cost(tmp_path, monkeypatch, capsys):
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    row = {"paper_id": "p", "purpose": "x", "agent": "a", "model": "gpt-5.4-mini",
+           "prompt_tokens": 1_000_000, "cached_tokens": 0, "completion_tokens": 0}
+    rows = [{**row, "status": "ok"}, {**row, "status": "cache_hit"}]
+    (run_dir / "usage.jsonl").write_text(
+        "\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(sys, "argv", ["usage_report.py", str(run_dir)])
+
+    usage_report.main()
+
+    out = capsys.readouterr().out
+    assert "total 0.7500" in out
+    assert "Response cache hits: 1  saved USD: 0.7500" in out

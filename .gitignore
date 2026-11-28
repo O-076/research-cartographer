@@ -140,6 +140,7 @@ docker-compose.override.yml
 .claude/settings.local.json
 CLAUDE.local.md
 runs/
+.cache/
 .ruff_cache/
 *.docx
 

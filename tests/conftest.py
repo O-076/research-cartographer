@@ -27,6 +27,7 @@ def clean_env(monkeypatch, tmp_path):
     for key, value in FAKE_ENV.items():
         monkeypatch.setenv(key, value)
     monkeypatch.setenv("RC_RUNS_DIR", str(tmp_path / "runs"))
+    monkeypatch.setenv("RC_LLM_CACHE_DIR", str(tmp_path / "llm_cache"))
     get_settings.cache_clear()
     get_ledger.cache_clear()
     yield

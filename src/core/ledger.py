@@ -8,7 +8,8 @@ sha256 of each system prompt seen and the git commit hash.
 Each row carries ``cost_usd`` priced from ``config/prices.json``
 (``src.core.prices``); the ledger keeps the running total for the run in
 ``total_usd``. A deployment with no price gets ``cost_usd`` null and one
-WARNING.
+WARNING. ``cache_hit`` rows (response cache, RC_LLM_CACHE) cost 0 and do
+not add to the total.
 
 ``run_id`` is the process start time in UTC plus ``RC_RUN_LABEL`` when set.
 """
@@ -54,6 +55,8 @@ LEDGER_FIELDS: tuple[str, ...] = (
     "finish_reason",
     "cost_usd",
 )
+
+CACHE_HIT_STATUS = "cache_hit"
 
 
 
@@ -153,7 +156,7 @@ class UsageLedger:
         """Append one usage row. Unknown keys are dropped, missing keys are null."""
         row = dict(row)
         with self._lock:
-            cost = row_cost(row, self._prices)
+            cost = 0.0 if row.get("status") == CACHE_HIT_STATUS else row_cost(row, self._prices)
             row["cost_usd"] = cost
             if cost is None:
                 model = row.get("model") or ""

@@ -268,6 +268,7 @@ Optional:
 - `RC_REASONING_EFFORT`: sent to gpt-5.x and o-series deployments only when set.
 - `RC_RUN_LABEL`: suffix for the run id.
 - `RC_MAX_RUN_USD`: spend cap in USD for one run (process). Unset means no cap. Before every chat and embedding request, if the ledger total is at or above the cap, `BudgetExceededError` is raised and nothing is sent; requests already in flight finish. The Cartographer then sets the paper to `error` with `status_reason` "budget", sends one `paper_status` event carrying `reason: "budget"` and stops. Claims and edges already written stay.
+- `RC_LLM_CACHE`: default false. When true, successful chat and embedding responses are stored under `.cache/llm/<first two hex>/<sha256>.json` (gitignored), keyed by the sha256 of canonical JSON of deployment, api-version and the full request body. Replies cut off (finish_reason "length") or empty are never stored. Embedding requests carry one text each, so a changed batch still reuses known texts. A hit writes a ledger row with status `cache_hit`, the stored token counts and `cost_usd` 0, and is served even at the spend cap. `RC_LLM_CACHE_DIR` moves the directory. Delete it to force fresh calls.
 
 ## Usage Ledger
 

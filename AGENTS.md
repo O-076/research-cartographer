@@ -36,7 +36,7 @@ src/graph/       graph_manager.py (all Cypher), schema.py, delta_emitter.py
 src/ingestion/   pdf_parser.py, foundry_uploader.py
 src/core/        config.py (frozen Settings: thresholds, limits, API versions, deployments),
                  ledger.py (per-run usage.jsonl, manifest.json, cost and running total),
-                 prices.py (reads config/prices.json)
+                 prices.py (reads config/prices.json), llm_cache.py (RC_LLM_CACHE)
 config/          prices.json (USD per 1M tokens per deployment; public prices)
 src/frontend/    index.html, graph.js (single IIFE), styles.css
 docs/            ARCHITECTURE, DECISIONS, CONVENTIONS, ROADMAP
