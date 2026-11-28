@@ -70,3 +70,27 @@ def test_identical_claims_are_not_deduplicated():
     assert claims[0].id != claims[1].id
     assert claims[0].embedding == [0.1, 0.2, 0.3]
     assert claims[0].source_chunk_text == "X improves Y."
+
+
+def test_unknown_section_becomes_other_with_one_info_count(caplog):
+    import logging
+
+    base = {"type": "finding", "confidence": 0.9, "concepts": [], "quote": ""}
+    claims = [
+        {**base, "text": "Model Nu wins on set P.", "section": "Conclusion"},
+        {**base, "text": "Model Nu uses 4 heads.", "section": " Results "},
+        {**base, "text": "Model Nu is small.", "section": None},
+        {**base, "text": "Model Nu is fast."},
+        {**base, "text": "Model Nu is cheap.", "section": 7},
+    ]
+    agent = _extractor(responses=[chat_response(json.dumps({"claims": claims}))])
+
+    async def collect():
+        chunks = [{"content": "Model Nu wins on set P.", "metadata": {"section": "results"}}]
+        return [c async for c, _ in agent.run("paper-1", chunks=chunks)]
+
+    with caplog.at_level(logging.INFO, logger="src.agents.extractor"):
+        got = asyncio.run(collect())
+    assert [c.section for c in got] == ["other", "results", "unknown", "unknown", "other"]
+    (log,) = [r for r in caplog.records if r.getMessage() == "Section labels coerced to other"]
+    assert (log.paper_id, log.count) == ("paper-1", 2)

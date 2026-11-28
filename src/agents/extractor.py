@@ -13,7 +13,7 @@ import uuid
 from collections.abc import AsyncGenerator
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, PrivateAttr, model_validator
 
 from src.agents.base_agent import (
     BaseAgent,
@@ -31,8 +31,18 @@ logger = logging.getLogger(__name__)
 # Pydantic models for LLM output parsing
 # ---------------------------------------------------------------------------
 
+SECTIONS: tuple[str, ...] = (
+    "abstract", "intro", "methods", "results", "discussion", "other", "unknown"
+)
+
+
 class ExtractedClaim(BaseModel):
-    """Schema the LLM must produce for each claim."""
+    """Schema the LLM must produce for each claim.
+
+    ``section`` is stripped and lower-cased; any other label becomes "other"
+    (``section_coerced`` is then True) instead of failing validation, so the
+    claim is kept. A missing or null section is "unknown".
+    """
 
     text: str = Field(..., description="The claim in plain, standalone language")
     type: Literal["finding", "method", "assumption", "limitation"] = Field(
@@ -51,6 +61,28 @@ class ExtractedClaim(BaseModel):
     quote: str = Field(
         "", description="Shortest verbatim span of the chunk that states the claim"
     )
+    _section_coerced: bool = PrivateAttr(default=False)
+
+    @model_validator(mode="wrap")
+    @classmethod
+    def _coerce_section(cls, data: Any, handler: Any) -> "ExtractedClaim":
+        coerced = False
+        if isinstance(data, dict) and data.get("section") is not None:
+            raw = data["section"]
+            section = raw.strip().lower() if isinstance(raw, str) else raw
+            if section not in SECTIONS:
+                section, coerced = "other", True
+            data = {**data, "section": section}
+        elif isinstance(data, dict) and "section" in data:
+            data = {key: value for key, value in data.items() if key != "section"}
+        model = handler(data)
+        model._section_coerced = coerced
+        return model
+
+    @property
+    def section_coerced(self) -> bool:
+        """True when the model's section label was unknown and became "other"."""
+        return self._section_coerced
 
 
 # ---------------------------------------------------------------------------
@@ -168,6 +200,7 @@ class ExtractorAgent(BaseAgent):
         claims_seen = 0
         claims_verified = 0
         claims_dropped = 0
+        sections_coerced = 0
         for batch_start in range(0, len(all_chunks), chunks_per_call):
             batch = all_chunks[batch_start : batch_start + chunks_per_call]
             for sent, extracted in await self._extract_batch(paper_id, batch):
@@ -176,6 +209,7 @@ class ExtractorAgent(BaseAgent):
                 batch_texts = [_chunk_text(chunk) for chunk in sent]
                 for item in extracted:
                     claims_seen += 1
+                    sections_coerced += int(item.section_coerced)
                     located = find_quote(item.quote, batch_texts)
                     if located is not None:
                         position, found = located
@@ -243,6 +277,10 @@ class ExtractorAgent(BaseAgent):
                     )
                     yield claim, concepts
 
+        logger.info(
+            "Section labels coerced to other",
+            extra={"paper_id": paper_id, "count": sections_coerced},
+        )
         logger.info(
             "Extractor finished",
             extra={
