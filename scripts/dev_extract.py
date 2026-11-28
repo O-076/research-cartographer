@@ -115,7 +115,8 @@ def headings_summary(section_map: SectionMap | None) -> str:
     if section_map.usable:
         used = "used"
     else:
-        used = f"not used, fewer than {get_settings().section_min_headings}"
+        minimum = get_settings().section_min_headings
+        used = f"not used, needs {minimum} numbered top-level headings from 1"
     lines = [
         f"  headings: {len(section_map.headings)} detected ({used}); "
         f"text before the first counts as {section_map.lead_section}\n"

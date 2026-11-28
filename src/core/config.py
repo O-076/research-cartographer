@@ -108,8 +108,9 @@ class Settings(BaseModel):
     # PDF chunking (src/ingestion/pdf_parser.py)
     chunk_size_tokens: int = 500
     chunk_overlap_tokens: int = 50
-    # Claim sections (src/ingestion/sections.py): below this many detected
-    # headings a paper keeps the model's section labels.
+    # Claim sections (src/ingestion/sections.py): a paper keeps the model's
+    # section labels unless it has at least this many numbered top-level
+    # headings, the first numbered 1.
     section_min_headings: int = 3
 
     # Azure OpenAI

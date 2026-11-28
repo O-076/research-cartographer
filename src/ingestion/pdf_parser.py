@@ -1,9 +1,11 @@
 """Parse scientific PDFs into structured paper chunks."""
 
 import asyncio
+import difflib
 import io
 import logging
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 
 from src.core.config import get_settings
@@ -20,6 +22,13 @@ import pdfplumber
 
 MIN_EXTRACTED_TEXT_CHARS = 100
 UNKNOWN_SECTION = "unknown"
+# A line counts as emphasized (a possible heading) when its largest span is at
+# least this many points above the body size, or all its spans are bold.
+EMPHASIS_SIZE_MARGIN = 0.5
+# PyMuPDF span flag for bold; some fonts carry the weight only in their name
+# (for example "NimbusRomNo9L-Medi").
+_FITZ_BOLD_FLAG = 16
+_BOLD_FONT_NAME = re.compile(r"bold|black|heavy|demi|medi", re.I)
 
 SECTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("abstract", re.compile(r"^(?:\d+(?:\.\d+)*\.?\s+)?abstract[.:]?$", re.I)),
@@ -89,9 +98,26 @@ class ParsedPaper:
 
 
 @dataclass(frozen=True, slots=True)
+class _LineStyle:
+    """Font of one line: largest span size, whether every span is bold, visible characters."""
+
+    size: float
+    bold: bool
+    chars: int
+
+
+@dataclass(frozen=True, slots=True)
 class _PageText:
+    """Text of one page.
+
+    ``line_styles`` holds one entry per normalized non-empty line of ``text``,
+    in order (``None`` where the font is unknown), or is ``None`` when the
+    extractor gives no font data.
+    """
+
     page_number: int
     text: str
+    line_styles: tuple[_LineStyle | None, ...] | None = None
 
 
 @dataclass(slots=True)
@@ -202,7 +228,7 @@ def parse_pdf_document_bytes(
 
     text, sections = _collect_document(pages)
     chunks = _build_chunks(paper_id, sections, max_tokens, overlap_tokens)
-    section_map = build_section_map(text)
+    section_map = build_section_map(text, _line_emphasis(pages))
     logger.info(
         "Headings detected",
         extra={
@@ -219,12 +245,49 @@ def _extract_pages_with_fitz(pdf_bytes: bytes) -> list[_PageText]:
         raise RuntimeError("fitz module is not available (DLL load failed).")
     document = fitz.open(stream=pdf_bytes, filetype="pdf")
     try:
-        return [
-            _PageText(page_number=index + 1, text=page.get_text("text") or "")
-            for index, page in enumerate(document)
-        ]
+        pages = []
+        for index, page in enumerate(document):
+            text = page.get_text("text") or ""
+            pages.append(
+                _PageText(
+                    page_number=index + 1,
+                    text=text,
+                    line_styles=_fitz_line_styles(page, text),
+                )
+            )
+        return pages
     finally:
         document.close()
+
+
+def _fitz_line_styles(page, text: str) -> tuple[_LineStyle | None, ...]:
+    """Font of each normalized non-empty line of ``text``, from the page's span data.
+
+    The "dict" lines are matched to the "text" lines by content; a line that
+    the two outputs split differently gets ``None``.
+    """
+    styled: list[tuple[str, _LineStyle]] = []
+    for block in page.get_text("dict").get("blocks", []):
+        for line in block.get("lines", []):
+            spans = [s for s in line.get("spans", []) if s.get("text", "").strip()]
+            joined = _normalize_line("".join(s.get("text", "") for s in line.get("spans", [])))
+            if not joined or not spans:
+                continue
+            bold = all(
+                s.get("flags", 0) & _FITZ_BOLD_FLAG or _BOLD_FONT_NAME.search(s.get("font", ""))
+                for s in spans
+            )
+            size = max(float(s.get("size", 0.0)) for s in spans)
+            styled.append((joined, _LineStyle(size, bool(bold), len(joined))))
+
+    lines = _page_lines(text)
+    styles: list[_LineStyle | None] = [None] * len(lines)
+    matcher = difflib.SequenceMatcher(None, lines, [t for t, _ in styled], autojunk=False)
+    for tag, a_start, a_end, b_start, _ in matcher.get_opcodes():
+        if tag == "equal":
+            for k in range(a_end - a_start):
+                styles[a_start + k] = styled[b_start + k][1]
+    return tuple(styles)
 
 
 def _extract_pages_with_pdfplumber(pdf_bytes: bytes) -> list[_PageText]:
@@ -256,10 +319,7 @@ def _collect_document(pages: list[_PageText]) -> tuple[str, list[_SectionTokens]
     offset = 0
 
     for page in pages:
-        for raw_line in page.text.splitlines():
-            line = _normalize_line(raw_line)
-            if not line:
-                continue
+        for line in _page_lines(page.text):
             line_offset = offset
             lines.append(line)
             offset += len(line) + 1
@@ -325,6 +385,39 @@ def _classify_section_header(line: str) -> str | None:
         if pattern.match(line):
             return section
     return None
+
+
+def _line_emphasis(pages: list[_PageText]) -> list[bool | None] | None:
+    """Per document text line: True when larger or bolder than body text.
+
+    The body size is the most common line size (rounded to 0.5 points),
+    weighted by characters. ``None`` entries mark lines of unknown font; the
+    result is ``None`` when no page has font data.
+    """
+    if all(page.line_styles is None for page in pages):
+        return None
+    styles: list[_LineStyle | None] = []
+    for page in pages:
+        count = len(_page_lines(page.text))
+        known = page.line_styles if page.line_styles and len(page.line_styles) == count else None
+        styles.extend(known if known is not None else [None] * count)
+    weights: Counter[float] = Counter()
+    for style in styles:
+        if style is not None:
+            weights[round(style.size * 2) / 2] += style.chars
+    if not weights:
+        return None
+    body = weights.most_common(1)[0][0]
+    return [
+        None if style is None
+        else style.bold or style.size >= body + EMPHASIS_SIZE_MARGIN
+        for style in styles
+    ]
+
+
+def _page_lines(text: str) -> list[str]:
+    """Normalized non-empty lines of a page, as they appear in the document text."""
+    return [line for line in (_normalize_line(raw) for raw in text.splitlines()) if line]
 
 
 def _normalize_line(line: str) -> str:
