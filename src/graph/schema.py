@@ -118,6 +118,8 @@ class Edge:
     type: str = EdgeType.SUPPORTS.value
     strength: float = 0.0
     reasoning: str = ""
+    # Reason from the contradiction check; empty for other edge types.
+    check_reason: str = ""
     created_at: datetime = field(default_factory=_utcnow)
 
 
@@ -213,6 +215,7 @@ def edge_to_props(edge: Edge) -> dict:
         "type": edge.type,
         "strength": edge.strength,
         "reasoning": edge.reasoning,
+        "check_reason": edge.check_reason,
         "created_at": edge.created_at.isoformat(),
     }
 

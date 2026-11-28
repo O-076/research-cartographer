@@ -391,6 +391,7 @@ class GraphManager:
             r.type = $edge_type,
             r.strength = $strength,
             r.reasoning = $reasoning,
+            r.check_reason = $check_reason,
             r._created = false
         RETURN r._created AS created
         """
@@ -406,6 +407,7 @@ class GraphManager:
                     "edge_type": edge.type,
                     "strength": edge.strength,
                     "reasoning": edge.reasoning,
+                    "check_reason": edge.check_reason,
                 },
             )
             record = await result.single()
@@ -588,7 +590,8 @@ class GraphManager:
             r.target_claim_id = $tgt_id,
             r.type = $edge_type,
             r.strength = $strength,
-            r.reasoning = $reasoning
+            r.reasoning = $reasoning,
+            r.check_reason = $check_reason
         """
         await self._write(
             query,
@@ -599,6 +602,7 @@ class GraphManager:
                 "edge_type": edge.type,
                 "strength": edge.strength,
                 "reasoning": edge.reasoning,
+                "check_reason": edge.check_reason,
             },
             "update_edge",
         )

@@ -56,6 +56,8 @@ class Settings(BaseModel):
     # Comparator max_completion_tokens: tokens_per_pair * batch size + base.
     comparator_tokens_per_pair: int = 40
     comparator_tokens_base: int = 50
+    # max_completion_tokens of the single-pair contradiction check.
+    contradiction_check_max_tokens: int = 400
 
     # Claim verifier (src/agents/claim_verifier.py)
     verifier_similarity_threshold: float = 0.40

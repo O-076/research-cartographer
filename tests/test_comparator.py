@@ -47,7 +47,11 @@ def _reply(rows: list) -> dict:
 
 
 def _fake_llm(body: dict) -> dict:
-    """Answer each numbered pair from corpus.LLM_VERDICTS."""
+    """Answer each numbered pair from corpus.LLM_VERDICTS; confirm contradictions."""
+    if not _is_compare({"body": body}):
+        return chat_response(
+            json.dumps({"same_scope": True, "conflict": True, "reason": "check ok"})
+        )
     rows = []
     for number, a, b in _pairs(body):
         relationship, strength = corpus.LLM_VERDICTS[(a, b)]
@@ -100,6 +104,7 @@ def test_comparator_end_to_end_on_corpus(monkeypatch):
     for edge in edges:
         assert edge.id == _edge_id(edge.source_claim_id, edge.type, edge.target_claim_id)
         assert edge.reasoning == "fixture reason"
+        assert edge.check_reason == ("check ok" if edge.type == "contradicts" else "")
 
     # Batches by paper pair at 2 per call: (A,B) has 3 pairs, (A,C) has 2.
     compare = [r for r in agent.requests if _is_compare(r)]

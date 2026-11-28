@@ -26,6 +26,7 @@ Hard technical problems in this project and how the code handles them. Values qu
 - Total LLM calls are capped by `Settings.comparator_max_calls` (500): the most similar pairs that fit are kept and the cut count is logged. Concurrency is limited by an `asyncio.Semaphore` of `Settings.comparator_concurrency` (15).
 - One log line per paper reports claims, pairs above threshold, pairs after top-k and calls planned.
 - Edges weaker than `Settings.comparator_min_edge_strength` (0.15) are dropped.
+- Every CONTRADICTS edge goes through a second, single-pair call (purpose `verify_contradiction`, same deployment, `contradiction_check_max_tokens` 400) that states each claim's subject, setting and measure. The edge is written only when `same_scope` and `conflict` are both JSON true; the check's reason is stored on the edge as `check_reason`. A failed or unparseable check drops the edge with a WARNING. Kept and dropped counts are logged per paper.
 - The prompt asks for numbered pairs and compact rows, so the reply cannot reference a claim outside the batch: a pair number outside 1..n is rejected in code. This replaces the earlier check that dropped edges naming claim ids not in the batch.
 
 ---
