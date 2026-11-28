@@ -174,6 +174,14 @@ class UsageLedger:
             with self.usage_path.open("a", encoding="utf-8") as handle:
                 handle.write(line + "\n")
 
+    def append_jsonl(self, name: str, row: dict[str, Any]) -> None:
+        """Append one JSON line to ``runs/<run_id>/<name>``."""
+        line = json.dumps(row)
+        with self._lock:
+            self.run_dir.mkdir(parents=True, exist_ok=True)
+            with (self.run_dir / name).open("a", encoding="utf-8") as handle:
+                handle.write(line + "\n")
+
     def manifest(self) -> dict[str, Any]:
         return {
             "run_id": self.run_id,

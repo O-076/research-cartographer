@@ -140,3 +140,78 @@ def test_budget_hit_during_check_keeps_other_edges_then_raises(monkeypatch):
         asyncio.run(collect())
     assert [e.type for e in yielded] == ["supports"]
     assert len(agent.requests) == 1  # the check call was never sent
+
+
+# ---------------------------------------------------------------------------
+# Recorded drops and the contradiction_check_enabled switch
+# ---------------------------------------------------------------------------
+
+
+def _dropped() -> list[dict]:
+    path = get_ledger().run_dir / "dropped_contradictions.jsonl"
+    return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+
+def test_dropped_contradiction_is_recorded_with_both_claims_and_the_check():
+    agent = _agent("CONTRADICTS", _check(False, True, reason="different tasks"))
+    assert _run(agent) == []
+    (row,) = _dropped()
+    assert row["drop"] == "check"
+    assert (row["claim_a_id"], row["claim_b_id"]) == ("a1", "b1")
+    assert (row["claim_a_text"], row["claim_b_text"]) == (A.text, B.text)
+    assert (row["paper_a_title"], row["paper_b_title"]) == ("Invented paper one", "Invented paper two")
+    assert (row["comparator_strength"], row["comparator_reason"]) == (0.9, "loss L on task T")
+    assert (row["scope_a"], row["scope_b"]) == ("M on T", "M on T")
+    assert (row["same_scope"], row["conflict"], row["reason"]) == (False, True, "different tasks")
+    assert row["error"] is None
+
+
+def test_kept_contradiction_and_other_relations_record_nothing():
+    _run(_agent("CONTRADICTS", _check(True, True)))
+    _run(_agent("SUPPORTS", _check(False, False)))
+    assert _dropped() == []
+
+
+def test_failed_check_is_recorded_as_check_failed():
+    agent = _agent("CONTRADICTS", "not json")
+    assert _run(agent) == []
+    (row,) = _dropped()
+    assert row["drop"] == "check_failed" and row["error"]
+    assert row["same_scope"] is None and row["scope_a"] is None
+
+
+def test_check_skipped_at_the_spend_cap_is_recorded(monkeypatch):
+    from src.agents.base_agent import BudgetExceededError
+    from src.core.config import get_settings
+
+    monkeypatch.setenv("RC_MAX_RUN_USD", "0.000001")
+    get_settings.cache_clear()
+    rows = [[1, "CONTRADICTS", "ab", 0.9, "r"]]
+    agent = fake(ComparatorAgent)(responses=[lambda body: chat_response(json.dumps({"r": rows}))])
+
+    async def collect():
+        return [e async for e in agent.compare_pairs([(A, B)], TITLES)]
+
+    with pytest.raises(BudgetExceededError):
+        asyncio.run(collect())
+    (row,) = _dropped()
+    assert row["drop"] == "budget_skipped" and row["reason"] is None
+
+
+def test_disabled_check_writes_contradictions_without_a_check_call(monkeypatch):
+    from src.core.config import get_settings
+
+    assert get_settings().contradiction_check_enabled is True
+    monkeypatch.setenv("RC_CONTRADICTION_CHECK_ENABLED", "false")
+    get_settings.cache_clear()
+    agent = _agent("CONTRADICTS", _check(False, False))
+    (edge,) = _run(agent)
+    assert edge.type == "contradicts" and edge.check_reason == ""
+    assert len(agent.requests) == 1
+    assert _dropped() == []
+    assert "contradiction_dropped" not in agent.last_stats
+
+
+def test_check_details_include_both_scopes():
+    details = parse_check_details(_check(True, True))
+    assert (details["scope_a"], details["scope_b"]) == ("M on T", "M on T")

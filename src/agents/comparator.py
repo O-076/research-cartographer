@@ -8,7 +8,10 @@ in code, so claim ids are never sent to the model.
 
 Every CONTRADICTS edge then goes through a single-pair contradiction check
 (purpose "verify_contradiction") and is written only when that check finds
-the same scope and a real conflict.
+the same scope and a real conflict. A contradiction the check drops is not
+written to Neo4j; it is appended to ``runs/<run_id>/dropped_contradictions.jsonl``.
+With ``contradiction_check_enabled`` false, CONTRADICTS edges are written
+without the check.
 
 Output: ``AsyncGenerator[Edge, None]``
 """
@@ -20,12 +23,14 @@ import math
 import uuid
 from collections.abc import AsyncGenerator, Callable
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Any
 
 from src.agents.base_agent import (
     BaseAgent,
     BudgetExceededError,
     LLMResponseError,
+    _safe_ledger_call,
     _strip_markdown_fences,
 )
 from src.core.config import get_settings
@@ -39,6 +44,10 @@ logger = logging.getLogger(__name__)
 Pair = tuple[Claim, Claim, float]
 
 RELATIONS: tuple[str, ...] = ("SUPPORTS", "CONTRADICTS", "REPLICATES", "EXTENDS", "REFINES")
+DROPPED_CONTRADICTIONS_FILE = "dropped_contradictions.jsonl"
+# Why a contradiction was dropped: the check said no, the check call or
+# parse failed, or the spend cap stopped the check before it was sent.
+DROP_CHECK, DROP_CHECK_FAILED, DROP_BUDGET_SKIPPED = "check", "check_failed", "budget_skipped"
 DIRECTIONS: tuple[str, ...] = ("ab", "ba")
 UNTITLED = "Untitled"
 
@@ -272,7 +281,9 @@ def build_check_message(claim_a: Claim, claim_b: Claim, titles: dict[str, str]) 
 
 
 def parse_check_details(raw: str) -> dict[str, Any]:
-    """Return ``same_scope``, ``conflict``, ``reason`` and ``keep`` of a check reply.
+    """Return ``scope_a``, ``scope_b``, ``same_scope``, ``conflict``, ``reason`` and ``keep``.
+
+    ``scope_a`` and ``scope_b`` are returned as given (None when missing).
 
     ``same_scope`` and ``conflict`` are the values as returned (None when
     missing), except that the strings "true" and "false" in any case become
@@ -288,6 +299,8 @@ def parse_check_details(raw: str) -> dict[str, Any]:
     same_scope = _norm_bool(data.get("same_scope"))
     conflict = _norm_bool(data.get("conflict"))
     return {
+        "scope_a": data.get("scope_a"),
+        "scope_b": data.get("scope_b"),
         "same_scope": same_scope,
         "conflict": conflict,
         "reason": str(data.get("reason") or "").strip(),
@@ -504,10 +517,44 @@ class ComparatorAgent(BaseAgent):
             return {
                 "keep": False,
                 "reason": "",
+                "scope_a": None,
+                "scope_b": None,
                 "same_scope": None,
                 "conflict": None,
                 "error": str(exc),
             }
+
+    def _record_dropped(
+        self,
+        claim_a: Claim,
+        claim_b: Claim,
+        verdict: PairVerdict,
+        titles: dict[str, str],
+        drop: str,
+        details: dict[str, Any] | None = None,
+    ) -> None:
+        """Append one dropped contradiction to runs/<run_id>/dropped_contradictions.jsonl."""
+        details = details or {}
+        row = {
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "drop": drop,
+            "claim_a_id": claim_a.id,
+            "claim_b_id": claim_b.id,
+            "claim_a_text": claim_a.text,
+            "claim_b_text": claim_b.text,
+            "paper_a_title": titles.get(claim_a.paper_id) or UNTITLED,
+            "paper_b_title": titles.get(claim_b.paper_id) or UNTITLED,
+            "comparator_direction": verdict.direction,
+            "comparator_strength": verdict.strength,
+            "comparator_reason": verdict.reason,
+            "scope_a": details.get("scope_a"),
+            "scope_b": details.get("scope_b"),
+            "same_scope": details.get("same_scope"),
+            "conflict": details.get("conflict"),
+            "reason": details.get("reason"),
+            "error": details.get("error"),
+        }
+        _safe_ledger_call(self._ledger.append_jsonl, DROPPED_CONTRADICTIONS_FILE, row)
 
     async def _process_batch(
         self, batch: list[Pair], titles: dict[str, str], batch_index: int = 0
@@ -584,12 +631,14 @@ class ComparatorAgent(BaseAgent):
                 continue
             claim_a, claim_b = batch[verdict.pair_number - 1][:2]
             check_reason = ""
-            if verdict.relation == "CONTRADICTS":
+            if verdict.relation == "CONTRADICTS" and settings.contradiction_check_enabled:
                 counts = self._checks.setdefault(claim_a.paper_id, [0, 0])
                 if budget_error is not None:
                     counts[1] += 1
                     self._emit("check", batch_index, pair=pair_ids, keep=False, skipped=True)
+                    self._record_dropped(claim_a, claim_b, verdict, titles, DROP_BUDGET_SKIPPED)
                     continue
+                details: dict[str, Any] | None = None
                 try:
                     details = await self._check_contradiction(claim_a, claim_b, titles)
                     keep, check_reason = details["keep"], details["reason"]
@@ -600,6 +649,11 @@ class ComparatorAgent(BaseAgent):
                 counts[0 if keep else 1] += 1
                 self._count("contradiction_kept" if keep else "contradiction_dropped")
                 if not keep:
+                    if details is None:
+                        drop = DROP_BUDGET_SKIPPED
+                    else:
+                        drop = DROP_CHECK_FAILED if details.get("error") else DROP_CHECK
+                    self._record_dropped(claim_a, claim_b, verdict, titles, drop, details)
                     continue
             source, target = (
                 (claim_a, claim_b) if verdict.direction == "ab" else (claim_b, claim_a)

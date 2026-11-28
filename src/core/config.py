@@ -68,6 +68,8 @@ class Settings(BaseModel):
     # max_completion_tokens of the single-pair contradiction check. Unset means
     # an effort-dependent default; see contradiction_check_max_tokens_effective().
     contradiction_check_max_tokens: int | None = None
+    # False writes CONTRADICTS edges without the single-pair check.
+    contradiction_check_enabled: bool = True
 
     # Claim verifier (src/agents/claim_verifier.py)
     verifier_similarity_threshold: float = 0.40
