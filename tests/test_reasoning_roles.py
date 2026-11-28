@@ -103,14 +103,16 @@ def test_extraction_bodies_match_previous_default_bodies():
 # ---------------------------------------------------------------------------
 
 
-def test_defaults_set_only_the_comparator():
+def test_defaults_set_only_the_comparator_and_classifier():
     s = Settings()
     assert s.reasoning_effort_comparator == "low"
+    assert s.reasoning_effort_classifier == "low"
     for role in ROLES:
-        if role != "comparator":
+        if role not in ("comparator", "classifier"):
             assert getattr(s, f"reasoning_effort_{role}") is None
             assert s.effort_for(role) is None
     assert s.effort_for("comparator") == "low"
+    assert s.effort_for("classifier") == "low"
 
 
 def test_role_value_overrides_global(monkeypatch):
@@ -225,7 +227,7 @@ def test_manifest_records_effective_effort_per_role(monkeypatch):
         "verifier": "medium",
         "gap": "medium",
         "report": "high",
-        "classifier": "medium",
+        "classifier": "low",
     }
     assert m["resolved_comparator_tokens"] == {
         "comparator_tokens_base": 4000,

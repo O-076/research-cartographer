@@ -86,3 +86,15 @@ Hard technical problems in this project and how the code handles them. Values qu
 **Decision:** the Gap Finder uses the OpenAlex API (`src/agents/gap_finder.py`). Requests retry on `429` with exponential backoff and fall back to an LLM estimate.
 
 **Update, February 2026:** since February 13, 2026 OpenAlex requires a free API key. The polite pool is retired and the `mailto` parameter is ignored, and the keyless daily allowance is small enough that a live run hit `429` on most lookups, so scores mixed OpenAlex counts with LLM estimates. The Gap Finder now reads `OPENALEX_API_KEY` from the environment at call time and sends it as the `api_key` query parameter; `mailto` is gone. Without a key it makes no OpenAlex request, warns once per process and uses the LLM fallback. The `httpx` and `httpcore` loggers are set to WARNING in `src/api/main.py` so the key in the request URL never reaches the logs. A `novelty_sources` INFO line at the end of each Gap Finder run shows how many scores came from OpenAlex, the LLM fallback and the deterministic fallback.
+
+---
+
+## 10. Phase 2 defaults: compared claim kinds and classifier effort
+
+**Problem:** the claim classifier decides which claims reach candidate selection. A filter that drops too many findings and design choices hides real relationships from the Comparator.
+
+**Decision** (`src/core/config.py`):
+- `compare_kinds` defaults to `finding,design_choice,background`, so only trivia is excluded. On the 59 labelled development claims, the classifier kept 72% of findings and design choices under the stricter `finding,design_choice` filter, below the 90% target. Excluding only trivia keeps 92%.
+- `reasoning_effort_classifier` defaults to `low`. At low effort the classifier found all 7 trivia claims in the development set; at `none` it found 6 of 7.
+- `kind_filter` also selects the Gap Finder's input, so background claims now reach the Gap Finder too.
+- Both values can still be overridden with `RC_COMPARE_KINDS` and `RC_REASONING_EFFORT_CLASSIFIER`.

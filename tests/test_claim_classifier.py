@@ -118,9 +118,9 @@ def test_budget_error_propagates(monkeypatch):
 def test_classifier_role_settings_and_compare_kinds(monkeypatch):
     s = get_settings()
     assert s.deployment_for("classifier") == "gpt-5.4-mini"
-    assert s.effort_for("classifier") is None
-    assert s.compare_kind_set() == {"finding", "design_choice"}
-    assert s.manifest()["resolved_reasoning_effort"]["classifier"] is None
+    assert s.effort_for("classifier") == "low"
+    assert s.compare_kind_set() == {"finding", "design_choice", "background"}
+    assert s.manifest()["resolved_reasoning_effort"]["classifier"] == "low"
     monkeypatch.setenv("RC_MODEL_CLASSIFIER", "gpt-5.4-nano")
     monkeypatch.setenv("RC_REASONING_EFFORT_CLASSIFIER", "minimal")
     monkeypatch.setenv("RC_COMPARE_KINDS", " Finding , trivia ")
@@ -139,16 +139,17 @@ def test_kind_is_stored_and_in_payloads():
     assert Claim().kind == "finding"
 
 
-def test_kind_filter_keeps_trivia_and_background_out_of_candidates():
+def test_kind_filter_keeps_only_trivia_out_of_candidates():
     keep = kind_filter()
     assert keep(Claim(kind="finding")) and keep(Claim(kind="design_choice"))
-    assert not keep(Claim(kind="trivia")) and not keep(Claim(kind="background"))
+    assert keep(Claim(kind="background"))
+    assert not keep(Claim(kind="trivia"))
     assert keep(Claim(kind=""))  # no kind reads as finding
 
     agent = fake(ComparatorAgent)()
     new = corpus.claims("paper-A")
     others = [replace(c, kind="trivia") if c.id == "B1" else c for c in corpus.others("paper-A")]
-    new = [replace(c, kind="background") if c.id == "A3" else c for c in new]
+    new = [replace(c, kind="trivia") if c.id == "A3" else c for c in new]
     batches = agent._select_candidates(new, others, keep)
     pairs = {(p[0].id, p[1].id) for batch in batches for p in batch}
     assert pairs == {("A2", "B2"), ("A1", "B2")}
@@ -230,9 +231,9 @@ def test_cartographer_writes_kinds_and_filters_comparison_and_gaps(monkeypatch):
     assert [(c.text, c.kind) for c in graph.claims] == list(kinds.items())
     (_, kwargs), = comparator.calls
     keep = kwargs["claim_filter"]
-    assert [c.kind for c in graph.claims if keep(c)] == ["finding"]
+    assert [c.kind for c in graph.claims if keep(c)] == ["finding", "background"]
     (args, _), = gaps.calls
-    assert [c.text for c in args[0]] == ["Zeta wins."]
+    assert [c.text for c in args[0]] == ["Zeta wins.", "Prior work used Eta."]
 
 
 # ---------------------------------------------------------------------------
@@ -250,7 +251,10 @@ INVENTED = [
 ]
 
 
-def test_score_dev_claims_on_invented_set(tmp_path, capsys):
+def test_score_dev_claims_on_invented_set(tmp_path, capsys, monkeypatch):
+    # The shares below are measured under the stricter filter.
+    monkeypatch.setenv("RC_COMPARE_KINDS", "finding,design_choice")
+    get_settings.cache_clear()
     claims = [{"item": i, "claim_id": f"id-{i}", "paper": p, "type": "finding",
                "section": "results", "text": t, "gold_kind": g,
                "baseline_excerpt_has_claim": True} for i, p, t, g, _ in INVENTED]

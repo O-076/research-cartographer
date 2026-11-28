@@ -9,6 +9,7 @@ import pytest
 
 from scripts import dev_common, score_dev
 from src.agents.comparator import _CONTRADICTION_CHECK_PROMPT, ComparatorAgent
+from src.core.config import get_settings
 from src.core.ledger import get_ledger
 from tests.fakes import chat_response, fake
 
@@ -282,8 +283,12 @@ def _kind_llm(body: dict) -> dict:
     return chat_response(json.dumps({"k": rows}))
 
 
-def test_kind_filter_scores_all_pairs_and_the_filtered_subset(tmp_path, capsys):
+def test_kind_filter_scores_all_pairs_and_the_filtered_subset(tmp_path, capsys, monkeypatch):
     from src.agents.claim_classifier import ClaimClassifierAgent
+
+    # The counts below are measured under the stricter filter.
+    monkeypatch.setenv("RC_COMPARE_KINDS", "finding,design_choice")
+    get_settings.cache_clear()
 
     plain = fake(ComparatorAgent)(responses=[_fake_llm])
     asyncio.run(score_dev.run_edges(_set_file(tmp_path), plain, get_ledger(), tmp_path / "a"))

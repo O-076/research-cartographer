@@ -88,7 +88,8 @@ class Settings(BaseModel):
     classifier_max_tokens: int = 4000
     # Comma-separated claim kinds that candidate selection and the Gap
     # Finder use; claims of other kinds are stored but never compared.
-    compare_kinds: str = "finding,design_choice"
+    # Only trivia is excluded by default (docs/DECISIONS.md, section 10).
+    compare_kinds: str = "finding,design_choice,background"
 
     # Concept merging (src/graph/concept_merge.py): concepts of one paper
     # whose embeddings have cosine similarity at or above this value merge.
@@ -122,7 +123,7 @@ class Settings(BaseModel):
     reasoning_effort_verifier: str | None = None
     reasoning_effort_gap: str | None = None
     reasoning_effort_report: str | None = None
-    reasoning_effort_classifier: str | None = None
+    reasoning_effort_classifier: str | None = "low"
 
     # Per-role chat deployments; each falls back to azure_openai_deployment.
     model_extractor: str | None = None
