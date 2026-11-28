@@ -41,7 +41,11 @@ config/          prices.json (USD per 1M tokens per deployment; public prices)
 src/frontend/    index.html, graph.js (single IIFE), styles.css
 docs/            ARCHITECTURE, DECISIONS, CONVENTIONS, ROADMAP
 scripts/         usage_report.py (summarizes runs/<run_id>/usage.jsonl),
-                 db_clear.py (deletes all nodes after host confirmation)
+                 db_clear.py (deletes all nodes after host confirmation),
+                 score_dev.py (scores the Comparator on eval/dev edges; live calls),
+                 dev_extract.py (parser plus Extractor on PDFs; live calls),
+                 dev_common.py (shared setup for the two dev scripts)
+eval/dev/        development sets; read structure only, never copy into prompts or tests
 tests/           pytest suite, no network (fake client via _post_chat/_post_embeddings)
 scratch/         local-only debug scripts (gitignored)
 ```

@@ -18,7 +18,7 @@ from typing import Any
 
 from src.agents.base_agent import BaseAgent, BudgetExceededError
 from src.agents.comparator import ComparatorAgent
-from src.agents.extractor import ExtractorAgent
+from src.agents.extractor import ExtractorAgent, chunks_to_dicts
 from src.agents.gap_finder import GapFinderAgent
 from src.graph.delta_emitter import DeltaEmitter
 from src.graph.graph_manager import GraphManager
@@ -224,17 +224,7 @@ class CartographerAgent(BaseAgent):
             extractor = self._get_extractor()
 
             # Convert parsed chunks to dict format the extractor expects
-            chunk_dicts = [
-                {
-                    "content": c.text,
-                    "metadata": {
-                        "section": c.section,
-                        "chunk_index": c.chunk_index,
-                        "page_numbers": c.page_numbers,
-                    },
-                }
-                for c in chunks
-            ]
+            chunk_dicts = chunks_to_dicts(chunks)
 
             from src.graph.schema import concept_to_props
             

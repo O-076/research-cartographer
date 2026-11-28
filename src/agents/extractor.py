@@ -349,6 +349,25 @@ class ExtractorAgent(BaseAgent):
         return best_text[:500]  # cap length for storage
 
 
+def chunks_to_dicts(chunks: list) -> list[dict]:
+    """Convert parsed ``PaperChunk`` objects to the dicts ``ExtractorAgent.run`` takes.
+
+    Shared by the Cartographer and ``scripts/dev_extract.py`` so both feed the
+    Extractor the same chunk text and metadata.
+    """
+    return [
+        {
+            "content": c.text,
+            "metadata": {
+                "section": c.section,
+                "chunk_index": c.chunk_index,
+                "page_numbers": c.page_numbers,
+            },
+        }
+        for c in chunks
+    ]
+
+
 def _chunk_text(chunk: dict) -> str:
     """Return the text of a chunk dict exactly as it is sent to the model."""
     return chunk.get("content", chunk.get("text", ""))
