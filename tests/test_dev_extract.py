@@ -11,7 +11,7 @@ from src.agents.comparator import ComparatorAgent
 from src.agents.extractor import ExtractorAgent
 from src.graph.concept_merge import concept_id
 from src.graph.schema import Claim, Concept
-from src.ingestion.pdf_parser import PaperChunk
+from src.ingestion.pdf_parser import PaperChunk, ParsedPaper
 from tests.fakes import chat_response, fake
 
 TEXT = "The invented model Sigma doubles throughput on benchmark Omega."
@@ -22,15 +22,18 @@ def test_extract_paper_and_summary(tmp_path, monkeypatch):
     pdf.write_bytes(b"%PDF-fake")
 
     async def fake_parse(pdf_bytes, paper_id):
-        return [PaperChunk(paper_id, 0, TEXT, "results", 9, [1])]
+        return ParsedPaper([PaperChunk(paper_id, 0, TEXT, "results", 9, [1])])
 
-    monkeypatch.setattr(dev_extract, "parse_pdf", fake_parse)
+    monkeypatch.setattr(dev_extract, "parse_pdf_document", fake_parse)
     claim = {"text": "Sigma doubles throughput on Omega.", "type": "finding",
              "confidence": 0.9, "section": "results", "concepts": [],
              "quote": "doubles throughput on benchmark Omega"}
     agent = fake(ExtractorAgent)(responses=[chat_response(json.dumps({"claims": [claim]}))])
 
-    paper_id, chunk_count, claims, stats = asyncio.run(dev_extract.extract_paper(agent, pdf))
+    paper_id, chunk_count, claims, stats, section_map = asyncio.run(
+        dev_extract.extract_paper(agent, pdf)
+    )
+    assert section_map is None
 
     assert paper_id == dev_extract.paper_id_for(b"%PDF-fake") and paper_id.startswith("pdf-")
     assert chunk_count == 1 and claims[0].quote_verified
@@ -39,9 +42,12 @@ def test_extract_paper_and_summary(tmp_path, monkeypatch):
     summary = dev_extract.paper_summary(pdf, chunk_count, claims, {
         "calls": 2, "cache_hits": 0, "failed": 0, "prompt_tokens": 1, "cached_tokens": 0,
         "completion_tokens": 1, "reasoning_tokens": 0, "cost_usd": 0.001, "unpriced_rows": 0,
-    }, {**stats, "retries": 1, "splits": 1})
+    }, {**stats, "retries": 1, "splits": 1}, section_map)
     assert "chunks 1  claims 1  verified quotes 1 (100.0%)" in summary
-    assert "per section: results 1" in summary
+    assert "headings: none detected" in summary
+    assert "per section (derived / model): results 1 / 1" in summary
+    assert "section source: model 1" in summary
+    assert row["section_source"] == "model" and row["section_model"] == "results"
     assert stats == {"truncated": 0, "retries": 0, "splits": 0, "halves_skipped": 0}
     assert "truncation: retries 1  splits 1  halves skipped 0" in summary
 

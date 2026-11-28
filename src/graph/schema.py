@@ -103,6 +103,10 @@ class Claim:
     type: str = ClaimType.FINDING.value
     confidence: float = 0.0
     section: str = SectionType.UNKNOWN.value
+    # The model's section label (after coercion) and where ``section`` came
+    # from: "heading" (document headings) or "model" (src/ingestion/sections.py).
+    section_model: str | None = None
+    section_source: str = "model"
     embedding: list[float] = field(default_factory=list)
     # Quote plus up to 250 characters of chunk context on each side when the
     # quote was verified; otherwise the best-overlap chunk prefix.
@@ -204,6 +208,8 @@ def claim_to_props(claim: Claim) -> dict:
         "type": claim.type,
         "confidence": claim.confidence,
         "section": claim.section,
+        "section_model": claim.section_model,
+        "section_source": claim.section_source,
         "embedding": claim.embedding,
         "source_chunk_text": claim.source_chunk_text,
         "quote": claim.quote,

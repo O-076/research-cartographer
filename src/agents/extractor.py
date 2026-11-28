@@ -10,6 +10,7 @@ Output: ``AsyncGenerator[Claim, None]``
 import logging
 import re
 import uuid
+from collections import Counter
 from collections.abc import AsyncGenerator
 from typing import Any, Literal
 
@@ -25,6 +26,9 @@ from src.core.config import get_settings
 from src.graph.concept_merge import concept_id
 from src.graph.schema import Claim, Concept
 from src.ingestion.quote_match import excerpt, find_quote
+from src.ingestion.sections import SectionMap
+
+SECTION_FROM_HEADING, SECTION_FROM_MODEL = "heading", "model"
 
 logger = logging.getLogger(__name__)
 
@@ -169,6 +173,7 @@ class ExtractorAgent(BaseAgent):
         paper_id: str,
         *,
         chunks: list[dict] | None = None,
+        section_map: SectionMap | None = None,
     ) -> AsyncGenerator[tuple[Claim, list[Concept]], None]:
         """Yield ``(Claim, list[Concept])`` extracted from *paper_id*.
 
@@ -179,6 +184,13 @@ class ExtractorAgent(BaseAgent):
         chunks:
             Optional pre-fetched chunks.  When ``None`` the agent queries
             Foundry IQ automatically.
+        section_map:
+            Optional headings of the paper's document text. When it is
+            usable, a claim whose quote was verified in a chunk with a known
+            ``metadata.char_start`` takes the section of the nearest heading
+            before the quote (``section_source`` "heading"); every other claim
+            keeps the model's label (``section_source`` "model"). The model's
+            label is always kept in ``section_model``.
         """
         logger.info("Extractor started", extra={"paper_id": paper_id})
         self.last_stats = dict.fromkeys(TRUNCATION_STATS, 0)
@@ -202,6 +214,10 @@ class ExtractorAgent(BaseAgent):
         claims_verified = 0
         claims_dropped = 0
         sections_coerced = 0
+        use_headings = section_map is not None and section_map.usable
+        section_sources: Counter[str] = Counter()
+        section_counts: Counter[str] = Counter()
+        model_counts: Counter[str] = Counter()
         for batch_start in range(0, len(all_chunks), chunks_per_call):
             batch = all_chunks[batch_start : batch_start + chunks_per_call]
             for sent, extracted in await self._extract_batch(paper_id, batch):
@@ -209,16 +225,21 @@ class ExtractorAgent(BaseAgent):
                 # the kept claims and their distinct concept names in batched
                 # requests, then convert to schema Claims.
                 batch_texts = [_chunk_text(chunk) for chunk in sent]
-                kept: list[tuple[ExtractedClaim, bool, str, int | None]] = []
+                kept: list[tuple[ExtractedClaim, bool, str, int | None, str, str]] = []
                 for item in extracted:
                     claims_seen += 1
                     sections_coerced += int(item.section_coerced)
                     located = find_quote(item.quote, batch_texts)
+                    section, source = item.section, SECTION_FROM_MODEL
                     if located is not None:
                         position, found = located
                         claims_verified += 1
                         source_chunk = excerpt(batch_texts[position], found)
                         quote_offset: int | None = found.offset
+                        char_start = sent[position].get("metadata", {}).get("char_start")
+                        if use_headings and isinstance(char_start, int):
+                            section = section_map.section_at(char_start + found.orig_start)
+                            source = SECTION_FROM_HEADING
                     else:
                         if settings.drop_unverified_claims:
                             claims_dropped += 1
@@ -226,7 +247,12 @@ class ExtractorAgent(BaseAgent):
                         # Unverified: keep the old best-overlap chunk prefix, flagged.
                         source_chunk = self._best_source_chunk(sent, item.text)
                         quote_offset = None
-                    kept.append((item, located is not None, source_chunk, quote_offset))
+                    section_sources[source] += 1
+                    section_counts[section] += 1
+                    model_counts[item.section] += 1
+                    kept.append(
+                        (item, located is not None, source_chunk, quote_offset, section, source)
+                    )
 
                 claim_vectors = await self._embed_or_empty(
                     [item.text for item, *_ in kept], "claim_embedding", paper_id
@@ -235,7 +261,7 @@ class ExtractorAgent(BaseAgent):
                 concept_vectors = dict(
                     zip(names, await self._embed_or_empty(names, "concept_embedding", paper_id))
                 )
-                for (item, verified, source_chunk, quote_offset), embedding in zip(
+                for (item, verified, source_chunk, quote_offset, section, source), embedding in zip(
                     kept, claim_vectors
                 ):
                     claim = Claim(
@@ -244,7 +270,9 @@ class ExtractorAgent(BaseAgent):
                         text=item.text,
                         type=item.type,
                         confidence=item.confidence,
-                        section=item.section,
+                        section=section,
+                        section_model=item.section,
+                        section_source=source,
                         embedding=embedding,
                         source_chunk_text=source_chunk,
                         quote=item.quote,
@@ -266,6 +294,17 @@ class ExtractorAgent(BaseAgent):
         logger.info(
             "Section labels coerced to other",
             extra={"paper_id": paper_id, "count": sections_coerced},
+        )
+        logger.info(
+            "Claim sections",
+            extra={
+                "paper_id": paper_id,
+                "headings_detected": len(section_map.headings) if section_map else 0,
+                "headings_used": use_headings,
+                "by_source": dict(sorted(section_sources.items())),
+                "sections": dict(sorted(section_counts.items())),
+                "sections_model": dict(sorted(model_counts.items())),
+            },
         )
         logger.info(
             "Extractor finished",
@@ -503,6 +542,7 @@ def chunks_to_dicts(chunks: list) -> list[dict]:
                 "section": c.section,
                 "chunk_index": c.chunk_index,
                 "page_numbers": c.page_numbers,
+                "char_start": c.char_start,
             },
         }
         for c in chunks
@@ -555,11 +595,19 @@ def split_chunks(chunks: list[dict]) -> list[list[dict]]:
         return [list(chunks[:index]), list(chunks[index:])]
     text = texts[index]
     first = [*chunks[:index], _with_text(chunks[index], text[:local])]
-    second = [_with_text(chunks[index], text[local:]), *chunks[index + 1 :]]
+    second = [_with_text(chunks[index], text[local:], local), *chunks[index + 1 :]]
     return [first, second]
 
 
-def _with_text(chunk: dict, text: str) -> dict:
-    """Return a copy of *chunk* holding *text* under the same text key."""
+def _with_text(chunk: dict, text: str, shift: int = 0) -> dict:
+    """Return a copy of *chunk* holding *text* under the same text key.
+
+    ``shift`` is where *text* starts in the original chunk text; a
+    ``metadata.char_start`` is moved by it so it still points at *text*.
+    """
     key = "content" if "content" in chunk else "text"
-    return {**chunk, key: text}
+    copy = {**chunk, key: text}
+    metadata = chunk.get("metadata")
+    if shift and isinstance(metadata, dict) and isinstance(metadata.get("char_start"), int):
+        copy["metadata"] = {**metadata, "char_start": metadata["char_start"] + shift}
+    return copy

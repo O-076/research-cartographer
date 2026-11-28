@@ -83,3 +83,51 @@ def test_compare_pairs_bodies_match_master_digests():
 
     asyncio.run(collect())
     assert _digests(agent.requests) == PAIRS_DIGESTS
+
+
+# Invented paper text: numbered and unnumbered headings, several chunks.
+PARSER_PAGES = [
+    (1, "A Study of Invented Widgets\nAbstract\nWe describe widget folding at small scale.\n"
+        "1 Introduction\nWidgets fold under load. Prior folding studies used gears.\n"
+        "2 Related Work\nEarlier widget work measured hinge wear only."),
+    (2, "3 Method\nWe fold each widget forty times on a press.\n"
+        "3.1 Press Setup\nThe press applies a fixed load to every hinge.\n"
+        "4 Experiments\nFolding twice as often halves hinge life in our runs.\n"
+        "Results\nHinge life drops with fold count across all widget sizes."),
+    (3, "5 Discussion\nThe drop may come from heat in the hinge.\n"
+        "Conclusion\nFold count limits widget life.\nReferences\nNone listed here."),
+]
+# Cache keys of the extraction bodies built from PARSER_PAGES through the real
+# parser, captured on master (commit e5ec7dd) before the section derivation.
+PARSER_EXTRACTION_DIGESTS = [
+    "1a3199e34a5a0e94e6c1a0bdcc118760e4004b71e868e038e68118d016c44018",
+    "55c5cb151544932e2570ddf2ac5c59f8387fd7a2f7fc07a6281c42e331e712c8",
+]
+
+
+def parser_extraction_digests(monkeypatch) -> list[str]:
+    from src.agents.extractor import ExtractorAgent, chunks_to_dicts
+    from src.core.config import get_settings
+    from src.ingestion import pdf_parser
+
+    pages = [pdf_parser._PageText(n, text) for n, text in PARSER_PAGES]
+    monkeypatch.setattr(pdf_parser, "_extract_pages_with_fitz", lambda b: pages)
+    monkeypatch.setenv("RC_CHUNK_SIZE_TOKENS", "24")
+    monkeypatch.setenv("RC_CHUNK_OVERLAP_TOKENS", "4")
+    get_settings.cache_clear()
+    chunks = pdf_parser.parse_pdf_bytes(b"%PDF-fake", "paper-1")
+    agent = fake(ExtractorAgent)(responses=[lambda body: chat_response('{"claims": []}')])
+
+    async def collect():
+        return [c async for c, _ in agent.run("paper-1", chunks=chunks_to_dicts(chunks))]
+
+    asyncio.run(collect())
+    return sorted(
+        cache_key("gpt-5.4-mini", "2024-12-01-preview", r["body"])
+        for r in agent.requests
+        if "messages" in r["body"]
+    )
+
+
+def test_parser_to_extraction_bodies_match_master(monkeypatch):
+    assert parser_extraction_digests(monkeypatch) == PARSER_EXTRACTION_DIGESTS

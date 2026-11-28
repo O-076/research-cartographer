@@ -9,8 +9,9 @@ paper id is ``pdf-`` plus the first 12 hex characters of the PDF's sha256,
 so cache keys stay stable across runs. Never touches Neo4j.
 
 Writes ``runs/<run_id>/claims_dev.jsonl`` and prints per paper: chunks,
-claims, claims per section, verified quote share, truncation retries and
-splits, calls and cost.
+claims, verified quote share, the detected headings with their canonical
+section, claims per derived section beside the model's labels, claims per
+section source, truncation retries and splits, calls and cost.
 
 ``--project`` then runs the claim kind classifier, concept merging and
 Comparator candidate selection with the real settings across the given
@@ -47,7 +48,8 @@ from src.core.config import CLAIM_KINDS, get_settings  # noqa: E402
 from src.core.log_format import configure_logging  # noqa: E402
 from src.graph.concept_merge import MergeGroup, merge_concepts  # noqa: E402
 from src.graph.schema import Claim, Concept  # noqa: E402
-from src.ingestion.pdf_parser import parse_pdf  # noqa: E402
+from src.ingestion.pdf_parser import parse_pdf_document  # noqa: E402
+from src.ingestion.sections import SectionMap  # noqa: E402
 
 # Contradiction-check allowance as a share of the projected Comparator cost.
 CHECK_ALLOWANCE_SHARE = 0.10
@@ -66,6 +68,8 @@ def claim_row(pdf: Path, claim: Claim) -> dict[str, Any]:
         "text": claim.text,
         "type": claim.type,
         "section": claim.section,
+        "section_model": claim.section_model,
+        "section_source": claim.section_source,
         "confidence": claim.confidence,
         "quote": claim.quote,
         "quote_verified": claim.quote_verified,
@@ -80,39 +84,67 @@ def paper_summary(
     claims: list[Claim],
     usage: dict,
     stats: dict[str, int] | None = None,
+    section_map: SectionMap | None = None,
 ) -> str:
-    sections = Counter(c.section for c in claims)
+    derived = Counter(c.section for c in claims)
+    model = Counter(c.section_model or c.section for c in claims)
+    sources = Counter(c.section_source for c in claims)
     verified = sum(c.quote_verified for c in claims)
     share = f"{verified / len(claims):.1%}" if claims else "n/a"
-    per_section = ", ".join(f"{s} {n}" for s, n in sorted(sections.items())) or "none"
+    per_section = ", ".join(
+        f"{s} {derived[s]} / {model[s]}" for s in sorted(set(derived) | set(model))
+    ) or "none"
+    per_source = ", ".join(f"{s} {n}" for s, n in sorted(sources.items())) or "none"
     stats = stats or {}
     return (
         f"{pdf.name}: chunks {chunk_count}  claims {len(claims)}  "
         f"verified quotes {verified} ({share})\n"
-        f"  per section: {per_section}\n"
+        f"{headings_summary(section_map)}"
+        f"  per section (derived / model): {per_section}\n"
+        f"  section source: {per_source}\n"
         f"  truncation: retries {stats.get('retries', 0)}  splits {stats.get('splits', 0)}  "
         f"halves skipped {stats.get('halves_skipped', 0)}\n"
         f"  {dev_common.format_totals(usage)}"
     )
 
 
+def headings_summary(section_map: SectionMap | None) -> str:
+    """Lines listing the detected headings with their canonical section."""
+    if section_map is None:
+        return "  headings: none detected\n"
+    if section_map.usable:
+        used = "used"
+    else:
+        used = f"not used, fewer than {get_settings().section_min_headings}"
+    lines = [
+        f"  headings: {len(section_map.headings)} detected ({used}); "
+        f"text before the first counts as {section_map.lead_section}\n"
+    ]
+    lines += [f"    {h.text} -> {h.section}\n" for h in section_map.headings]
+    return "".join(lines)
+
+
 async def extract_paper_items(
     agent, pdf: Path
-) -> tuple[str, int, list[Item], dict[str, int]]:
-    """Return (paper id, chunk count, (claim, concepts) items, truncation stats)."""
+) -> tuple[str, int, list[Item], dict[str, int], SectionMap | None]:
+    """Return (paper id, chunk count, (claim, concepts) items, truncation stats, headings)."""
     pdf_bytes = pdf.read_bytes()
     paper_id = paper_id_for(pdf_bytes)
-    chunks = await parse_pdf(pdf_bytes, paper_id)
-    items = [item async for item in agent.run(paper_id, chunks=chunks_to_dicts(chunks))]
-    return paper_id, len(chunks), items, dict(agent.last_stats)
+    parsed = await parse_pdf_document(pdf_bytes, paper_id)
+    items = [
+        item async for item in agent.run(
+            paper_id, chunks=chunks_to_dicts(parsed.chunks), section_map=parsed.section_map
+        )
+    ]
+    return paper_id, len(parsed.chunks), items, dict(agent.last_stats), parsed.section_map
 
 
 async def extract_paper(
     agent, pdf: Path
-) -> tuple[str, int, list[Claim], dict[str, int]]:
-    """Return (paper id, chunk count, claims, the Extractor's truncation stats)."""
-    paper_id, chunk_count, items, stats = await extract_paper_items(agent, pdf)
-    return paper_id, chunk_count, [claim for claim, _ in items], stats
+) -> tuple[str, int, list[Claim], dict[str, int], SectionMap | None]:
+    """Return (paper id, chunk count, claims, truncation stats, headings)."""
+    paper_id, chunk_count, items, stats, section_map = await extract_paper_items(agent, pdf)
+    return paper_id, chunk_count, [claim for claim, _ in items], stats, section_map
 
 
 # ---------------------------------------------------------------------------
@@ -249,7 +281,7 @@ def main() -> int:
     agent = ExtractorAgent()
     ledger.run_dir.mkdir(parents=True, exist_ok=True)
     out_path = ledger.run_dir / "claims_dev.jsonl"
-    done: list[tuple[Path, str, int, list[Claim], dict[str, int]]] = []
+    done: list[tuple[Path, str, int, list[Claim], dict[str, int], SectionMap | None]] = []
     extracted: list[tuple[str, str, list[Item]]] = []
     planned: list[dict[str, Any]] = []
     status = 0
@@ -258,11 +290,13 @@ def main() -> int:
         try:
             with out_path.open("w", encoding="utf-8") as out:
                 for pdf in args.pdf:
-                    paper_id, chunk_count, items, stats = await extract_paper_items(agent, pdf)
+                    paper_id, chunk_count, items, stats, section_map = (
+                        await extract_paper_items(agent, pdf)
+                    )
                     claims = [claim for claim, _ in items]
                     for claim in claims:
                         out.write(json.dumps(claim_row(pdf, claim)) + "\n")
-                    done.append((pdf, paper_id, chunk_count, claims, stats))
+                    done.append((pdf, paper_id, chunk_count, claims, stats, section_map))
                     extracted.append((pdf.name, paper_id, items))
             if args.project:
                 classifier, comparator = ClaimClassifierAgent(), ComparatorAgent()
@@ -281,9 +315,9 @@ def main() -> int:
         status = dev_common.BUDGET_EXIT_CODE
 
     by_paper = dev_common.totals_by_paper(dev_common.ledger_rows(ledger))
-    for pdf, paper_id, chunk_count, claims, stats in done:
+    for pdf, paper_id, chunk_count, claims, stats, section_map in done:
         usage = by_paper.get(paper_id) or dev_common.totals([])
-        print(paper_summary(pdf, chunk_count, claims, usage, stats))
+        print(paper_summary(pdf, chunk_count, claims, usage, stats, section_map))
     print(f"Run total: {dev_common.format_totals(dev_common.totals(dev_common.ledger_rows(ledger)))}")
     print(f"Wrote {out_path}")
     if planned:

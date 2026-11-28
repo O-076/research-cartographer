@@ -9,7 +9,7 @@ from src.agents.cartographer import CartographerAgent
 from src.graph.concept_merge import concept_id, merge_concepts, normalize_concept
 from src.graph.delta_emitter import DeltaEmitter
 from src.graph.schema import Claim, Concept
-from src.ingestion.pdf_parser import PaperChunk
+from src.ingestion.pdf_parser import PaperChunk, ParsedPaper
 from tests.fakes import chat_response, fake
 
 X, NEAR_X, Y, Z = [1.0, 0.0, 0.0], [0.95, 0.2, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]
@@ -86,7 +86,7 @@ class _Graph:
 
 
 class _Extractor:
-    async def run(self, paper_id, chunks=None):
+    async def run(self, paper_id, chunks=None, section_map=None):
         yield Claim(id="k1", paper_id=paper_id, text="a"), [_c("Routers", Y), _c("Mixing", Z)]
         yield Claim(id="k2", paper_id=paper_id, text="b"), [_c("router", Y)]
         yield Claim(id="k3", paper_id=paper_id, text="c"), [_c("Router", Y)]
@@ -109,9 +109,9 @@ class _Passthrough:
 
 def test_cartographer_writes_merged_concepts_and_logs_merges(monkeypatch, caplog):
     async def parse_pdf(pdf_bytes, paper_id):
-        return [PaperChunk(paper_id, 0, "Some text.", "results", 2, [1])]
+        return ParsedPaper([PaperChunk(paper_id, 0, "Some text.", "results", 2, [1])])
 
-    monkeypatch.setattr(cartographer_module, "parse_pdf", parse_pdf)
+    monkeypatch.setattr(cartographer_module, "parse_pdf_document", parse_pdf)
     graph = _Graph()
     meta = chat_response(json.dumps({"title": "T", "authors": [], "year": 2024}))
     carto = fake(CartographerAgent)(responses=[meta], graph_manager=graph,

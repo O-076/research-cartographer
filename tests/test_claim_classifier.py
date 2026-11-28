@@ -24,7 +24,7 @@ from src.core.config import Settings, get_settings
 from src.core.ledger import get_ledger
 from src.graph.delta_emitter import DeltaEmitter
 from src.graph.schema import Claim, browser_props, claim_to_props
-from src.ingestion.pdf_parser import PaperChunk
+from src.ingestion.pdf_parser import PaperChunk, ParsedPaper
 from tests.fakes import chat_response, fake
 from tests.fixtures import corpus
 
@@ -181,7 +181,7 @@ class _Graph:
 
 
 class _Extractor:
-    async def run(self, paper_id, chunks=None):
+    async def run(self, paper_id, chunks=None, section_map=None):
         for i, text in enumerate(("Zeta wins.", "Zeta uses 3 layers.", "Prior work used Eta.")):
             yield Claim(id=f"k{i}", paper_id=paper_id, text=text, embedding=[1.0]), []
 
@@ -207,9 +207,9 @@ def test_cartographer_writes_kinds_and_filters_comparison_and_gaps(monkeypatch):
     get_settings.cache_clear()
 
     async def parse_pdf(pdf_bytes, paper_id):
-        return [PaperChunk(paper_id, 0, "Some results text.", "results", 3, [1])]
+        return ParsedPaper([PaperChunk(paper_id, 0, "Some results text.", "results", 3, [1])])
 
-    monkeypatch.setattr(cartographer_module, "parse_pdf", parse_pdf)
+    monkeypatch.setattr(cartographer_module, "parse_pdf_document", parse_pdf)
     kinds = {"Zeta wins.": "finding", "Zeta uses 3 layers.": "trivia",
              "Prior work used Eta.": "background"}
 

@@ -9,7 +9,7 @@ from src.agents import cartographer as cartographer_module
 from src.agents.base_agent import BudgetExceededError
 from src.agents.cartographer import CartographerAgent
 from src.core.config import get_settings
-from src.ingestion.pdf_parser import PaperChunk
+from src.ingestion.pdf_parser import PaperChunk, ParsedPaper
 from tests.fakes import FakeAgent, chat_response
 
 
@@ -76,9 +76,9 @@ def test_cartographer_marks_paper_failed_with_budget_reason(monkeypatch):
     _cap(monkeypatch, "0")
 
     async def fake_parse(pdf_bytes, paper_id):
-        return [PaperChunk(paper_id, 0, "Some text.", "results", 2, [1])]
+        return ParsedPaper([PaperChunk(paper_id, 0, "Some text.", "results", 2, [1])])
 
-    monkeypatch.setattr(cartographer_module, "parse_pdf", fake_parse)
+    monkeypatch.setattr(cartographer_module, "parse_pdf_document", fake_parse)
     graph, emitter = _Graph(), _Emitter()
     carto = CartographerAgent(graph_manager=graph, delta_emitter=emitter)
 

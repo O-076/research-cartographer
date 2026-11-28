@@ -46,7 +46,7 @@ from src.graph.schema import (
     question_to_props,
 )
 from src.ingestion.foundry_uploader import FoundryIQUploader
-from src.ingestion.pdf_parser import parse_pdf
+from src.ingestion.pdf_parser import parse_pdf_document
 
 logger = logging.getLogger(__name__)
 
@@ -220,7 +220,8 @@ class CartographerAgent(BaseAgent):
 
             # 1. Parse PDF
             logger.info("Parsing PDF", extra={"paper_id": paper_id})
-            chunks = await parse_pdf(pdf_bytes, paper_id)
+            parsed = await parse_pdf_document(pdf_bytes, paper_id)
+            chunks = parsed.chunks
             logger.info(
                 "PDF parsed",
                 extra={"paper_id": paper_id, "chunk_count": len(chunks)},
@@ -255,7 +256,11 @@ class CartographerAgent(BaseAgent):
 
             from src.graph.schema import concept_to_props
 
-            extracted = [item async for item in extractor.run(paper_id, chunks=chunk_dicts)]
+            extracted = [
+                item async for item in extractor.run(
+                    paper_id, chunks=chunk_dicts, section_map=parsed.section_map
+                )
+            ]
             titles = await self._graph.get_paper_titles()
             classified = await self._get_classifier().classify(
                 [claim for claim, _ in extracted], titles

@@ -14,7 +14,7 @@ from src.agents.cartographer import CartographerAgent
 from src.core.config import get_settings
 from src.graph.delta_emitter import DeltaEmitter
 from src.ingestion.foundry_uploader import FoundryIQUploader
-from src.ingestion.pdf_parser import PaperChunk
+from src.ingestion.pdf_parser import PaperChunk, ParsedPaper
 from tests.fakes import FakeAgent, chat_response, fake
 from tests.fixtures import corpus
 
@@ -33,7 +33,7 @@ class FakeGraph:
 
 
 class StubExtractor:
-    async def run(self, paper_id, chunks=None):
+    async def run(self, paper_id, chunks=None, section_map=None):
         for claim in corpus.claims("paper-A"):
             yield replace(claim, id=f"{paper_id}-{claim.id}", paper_id=paper_id), []
 
@@ -88,9 +88,9 @@ def _cartographer(uploader=None) -> CartographerAgent:
 @pytest.fixture(autouse=True)
 def fake_parser(monkeypatch):
     async def parse_pdf(pdf_bytes, paper_id):
-        return [PaperChunk(paper_id, 0, "Some results text.", "results", 3, [1])]
+        return ParsedPaper([PaperChunk(paper_id, 0, "Some results text.", "results", 3, [1])])
 
-    monkeypatch.setattr(cartographer_module, "parse_pdf", parse_pdf)
+    monkeypatch.setattr(cartographer_module, "parse_pdf_document", parse_pdf)
 
 
 def _process(carto: CartographerAgent, *paper_ids: str) -> list[dict]:
