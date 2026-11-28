@@ -124,7 +124,7 @@ def test_comparator_drops_edge_with_invented_claim_id(caplog):
 
     assert edges == []
     warnings = _rejection_warnings(caplog)
-    assert len(warnings) == len(agent.requests) == 1
+    assert len(warnings) == len(agent.requests) == 2  # one batch per paper pair
     assert warnings[0].rejected == 1
 
 

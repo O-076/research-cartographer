@@ -51,6 +51,8 @@ class Settings(BaseModel):
     comparator_max_calls: int = 500
     comparator_min_edge_strength: float = 0.15
     comparator_concurrency: int = 15
+    # Per new claim, the k most similar claims from other papers.
+    comparator_top_k: int = 5
 
     # Claim verifier (src/agents/claim_verifier.py)
     verifier_similarity_threshold: float = 0.40

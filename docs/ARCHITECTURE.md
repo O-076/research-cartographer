@@ -107,7 +107,7 @@ Sub-agents are lazily instantiated and reused across papers.
 Receives the parsed chunks from the Cartographer, sends them in batches to the LLM with a structured extraction prompt, and yields `Claim` + `Concept` objects. Each claim gets an embedding. If called without chunks, it falls back to querying Foundry IQ per section type. Claims are not deduplicated (see `docs/DECISIONS.md`).
 
 **Comparator (`comparator.py`)**
-Compares new claims against all existing claims from other papers. Uses a cosine similarity pre-filter (`Settings.comparator_similarity_threshold`, 0.35) to avoid sending every pair to the LLM. Candidate pairs are classified into: `supports`, `contradicts`, `extends`, `replicates`, `refines`, or `none`. Edges are written to Neo4j with a strength score and reasoning text.
+Compares new claims against all existing claims from other papers. Uses a cosine similarity pre-filter (`Settings.comparator_similarity_threshold`, 0.35) and per-claim top-k (`Settings.comparator_top_k`, 5) to avoid sending every pair to the LLM; pairs are batched by paper pair. Candidate pairs are classified into: `supports`, `contradicts`, `extends`, `replicates`, `refines`, or `none`. Edges are written to Neo4j with a strength score and reasoning text.
 
 **Gap Finder (`gap_finder.py`)**
 Takes all claims in the graph, prompts the LLM to identify open research questions, then scores novelty by querying the OpenAlex API. Questions with high novelty scores are written as `OpenQuestion` nodes linked to their related claims.

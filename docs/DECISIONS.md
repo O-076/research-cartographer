@@ -19,9 +19,12 @@ Hard technical problems in this project and how the code handles them. Values qu
 **Problem:** Comparing every claim with every other claim is quadratic and too expensive for per-pair LLM calls.
 
 **Decision** (`src/agents/comparator.py`):
-- Embedding pre-filter: only pairs with cosine similarity above `Settings.comparator_similarity_threshold` (0.35) reach the LLM.
-- Surviving pairs are batched, `Settings.comparator_pairs_per_call` (10) per prompt.
-- Total LLM calls are capped by `Settings.comparator_max_calls` (500); concurrency is limited by an `asyncio.Semaphore` of `Settings.comparator_concurrency` (15).
+- Embedding pre-filter: only pairs with cosine similarity above `Settings.comparator_similarity_threshold` (0.35) are candidates.
+- Per-claim top-k: each new claim keeps its `Settings.comparator_top_k` (5) most similar claims from other papers. Unordered duplicates are dropped. Pairs are ordered by similarity descending, ties by claim ids; there is no random sampling.
+- An optional claim filter predicate (default: all claims) can restrict both sides before selection.
+- Pairs are batched by paper pair (one call holds pairs of a single paper A and paper B), `Settings.comparator_pairs_per_call` (10) per prompt.
+- Total LLM calls are capped by `Settings.comparator_max_calls` (500): the most similar pairs that fit are kept and the cut count is logged. Concurrency is limited by an `asyncio.Semaphore` of `Settings.comparator_concurrency` (15).
+- One log line per paper reports claims, pairs above threshold, pairs after top-k and calls planned.
 - Edges weaker than `Settings.comparator_min_edge_strength` (0.15) are dropped.
 
 ---
