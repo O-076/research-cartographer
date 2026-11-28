@@ -9,7 +9,7 @@ import uuid
 import os
 from typing import Any
 
-from neo4j import AsyncGraphDatabase, AsyncDriver, AsyncSession
+from neo4j import AsyncGraphDatabase, AsyncDriver
 
 from src.graph.schema import (
     ALL_NEO4J_DDL,

@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 
 from src.agents.base_agent import BaseAgent, LLMResponseError
 from src.graph.graph_manager import GraphManager
-from src.graph.schema import Claim, Edge, EdgeType
+from src.graph.schema import Claim, Edge
 
 logger = logging.getLogger(__name__)
 

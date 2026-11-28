@@ -14,8 +14,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from src.agents.base_agent import BaseAgent, ExtractionError, LLMResponseError
-from src.graph.schema import Claim, Concept, ClaimType, SectionType
+from src.agents.base_agent import BaseAgent, LLMResponseError
+from src.graph.schema import Claim, Concept
 
 logger = logging.getLogger(__name__)
 

@@ -12,7 +12,7 @@ from src.api.models import (
     EdgeDetailResponse, ConsensusExplainResponse,
     VerificationResultItem, VerificationResponse,
     TracePathNode, TracePathEdge, TraceResponse,
-    ReviewSection, LiteratureReviewData, LiteratureReviewResponse, ReviewDownloadRequest,
+    LiteratureReviewData, LiteratureReviewResponse, ReviewDownloadRequest,
 )
 
 logger = logging.getLogger(__name__)
