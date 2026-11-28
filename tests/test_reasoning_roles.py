@@ -225,6 +225,7 @@ def test_manifest_records_effective_effort_per_role(monkeypatch):
         "verifier": "medium",
         "gap": "medium",
         "report": "high",
+        "classifier": "medium",
     }
     assert m["resolved_comparator_tokens"] == {
         "comparator_tokens_base": 4000,

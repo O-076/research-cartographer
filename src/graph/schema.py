@@ -112,6 +112,9 @@ class Claim:
     quote: str = ""
     quote_verified: bool = False
     quote_char_offset: int | None = None
+    # One of CLAIM_KINDS in src/core/config.py, set by the claim classifier.
+    # Claims stored before the classifier existed read as "finding".
+    kind: str = "finding"
     created_at: datetime = field(default_factory=_utcnow)
 
 
@@ -203,6 +206,7 @@ def claim_to_props(claim: Claim) -> dict:
         "quote": claim.quote,
         "quote_verified": claim.quote_verified,
         "quote_char_offset": claim.quote_char_offset,
+        "kind": claim.kind,
         "created_at": claim.created_at.isoformat(),
     }
 

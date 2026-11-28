@@ -2,7 +2,11 @@
 
 Coordinates the full ingestion pipeline:
 
-    parse PDF → upload to Foundry IQ → Extract claims → Compare → Gap Find
+    parse PDF → upload to Foundry IQ → Extract claims → Classify kinds →
+    write claims and concepts → Compare → Gap Find
+
+Claims are written once extraction and classification finish, because the
+kind is stored on each Claim node.
 
 Emits delta events at each stage so the frontend receives live updates.
 Tracks per-paper pipeline state:
@@ -17,6 +21,7 @@ import logging
 from typing import Any
 
 from src.agents.base_agent import BaseAgent, BudgetExceededError
+from src.agents.claim_classifier import ClaimClassifierAgent, kind_filter
 from src.agents.comparator import ComparatorAgent
 from src.agents.extractor import ExtractorAgent, chunks_to_dicts
 from src.agents.gap_finder import GapFinderAgent
@@ -71,6 +76,7 @@ class CartographerAgent(BaseAgent):
 
         # Sub-agents (lazily initialised to share credentials)
         self._extractor: ExtractorAgent | None = None
+        self._classifier: ClaimClassifierAgent | None = None
         self._comparator: ComparatorAgent | None = None
         self._gap_finder: GapFinderAgent | None = None
 
@@ -90,6 +96,18 @@ class CartographerAgent(BaseAgent):
                 foundry_iq_kb_id=self._foundry_kb_id,
             )
         return self._extractor
+
+    def _get_classifier(self) -> ClaimClassifierAgent:
+        if self._classifier is None:
+            self._classifier = ClaimClassifierAgent(
+                azure_openai_endpoint=self._openai_endpoint,
+                azure_openai_key=self._openai_key,
+                azure_openai_embedding_deployment=self._embedding_deployment,
+                foundry_iq_endpoint=self._foundry_endpoint,
+                foundry_iq_key=self._foundry_key,
+                foundry_iq_kb_id=self._foundry_kb_id,
+            )
+        return self._classifier
 
     def _get_comparator(self) -> ComparatorAgent:
         if self._comparator is None:
@@ -219,7 +237,7 @@ class CartographerAgent(BaseAgent):
                         extra={"paper_id": paper_id, "error": str(exc)},
                     )
 
-            # 3. Extract claims
+            # 3. Extract claims, then classify their kinds
             new_claims: list[Claim] = []
             extractor = self._get_extractor()
 
@@ -227,8 +245,17 @@ class CartographerAgent(BaseAgent):
             chunk_dicts = chunks_to_dicts(chunks)
 
             from src.graph.schema import concept_to_props
-            
-            async for claim, concepts in extractor.run(paper_id, chunks=chunk_dicts):
+
+            extracted = [item async for item in extractor.run(paper_id, chunks=chunk_dicts)]
+            titles = await self._graph.get_paper_titles()
+            classified = await self._get_classifier().classify(
+                [claim for claim, _ in extracted], titles
+            )
+            extracted = [
+                (claim, concepts) for claim, (_, concepts) in zip(classified, extracted)
+            ]
+
+            for claim, concepts in extracted:
                 await self._graph.add_claim(claim)
                 await self._delta.emit_node_added(browser_props(claim_to_props(claim)))
                 
@@ -289,6 +316,7 @@ class CartographerAgent(BaseAgent):
                     confidence=d.get("confidence", 0.0),
                     section=d.get("section", "unknown"),
                     embedding=d.get("embedding", []),
+                    kind=d.get("kind") or "finding",
                 )
                 for d in existing_claim_dicts
             ]
@@ -296,7 +324,9 @@ class CartographerAgent(BaseAgent):
             titles = await self._graph.get_paper_titles()
             comparator = self._get_comparator()
             edge_count = 0
-            async for edge in comparator.run(new_claims, existing_claims, titles=titles):
+            async for edge in comparator.run(
+                new_claims, existing_claims, titles=titles, claim_filter=kind_filter()
+            ):
                 if await self._write_edge(edge):
                     edge_count += 1
 
@@ -321,9 +351,12 @@ class CartographerAgent(BaseAgent):
                     confidence=d.get("confidence", 0.0),
                     section=d.get("section", "unknown"),
                     embedding=d.get("embedding", []),
+                    kind=d.get("kind") or "finding",
                 )
                 for d in all_claim_dicts
             ]
+            compared = kind_filter()
+            all_claims_for_gaps = [c for c in all_claims_for_gaps if compared(c)]
 
             existing_questions = await self._graph.get_open_questions()
 
@@ -459,7 +492,7 @@ class CartographerAgent(BaseAgent):
 
     async def close(self) -> None:
         """Release resources for all sub-agents."""
-        for agent in (self._extractor, self._comparator, self._gap_finder):
+        for agent in (self._extractor, self._classifier, self._comparator, self._gap_finder):
             if agent is not None:
                 await agent.close()
         await super().close()

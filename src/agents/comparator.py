@@ -743,6 +743,7 @@ def _claim_from_record(record: dict[str, Any]) -> Claim:
         section=record.get("section", "unknown"),
         embedding=record.get("embedding", []),
         source_chunk_text=record.get("source_chunk_text", ""),
+        kind=record.get("kind") or "finding",
     )
 
 

@@ -147,6 +147,7 @@ class NodeData(BaseModel):
     type: str | None = None
     confidence: float | None = None
     section: str | None = None
+    kind: str | None = None
     title: str | None = None
     authors: list[str] | None = None
     year: int | None = None

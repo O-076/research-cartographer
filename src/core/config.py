@@ -25,7 +25,12 @@ from pydantic import BaseModel, ConfigDict, field_validator
 ENV_PREFIX = "RC_"
 
 # Agent roles that map to a per-role chat deployment.
-ROLES: tuple[str, ...] = ("extractor", "comparator", "verifier", "gap", "report")
+ROLES: tuple[str, ...] = (
+    "extractor", "comparator", "verifier", "gap", "report", "classifier"
+)
+
+# Claim kinds the classifier assigns (src/agents/claim_classifier.py).
+CLAIM_KINDS: tuple[str, ...] = ("finding", "design_choice", "trivia", "background")
 
 # Fields that also read a variable without the RC_ prefix.
 _LEGACY_ENV: dict[str, str] = {
@@ -76,6 +81,13 @@ class Settings(BaseModel):
     # True skips claims whose quote is not found in the chunk text.
     drop_unverified_claims: bool = False
 
+    # Claim kind classifier (src/agents/claim_classifier.py)
+    classifier_claims_per_call: int = 25
+    classifier_max_tokens: int = 4000
+    # Comma-separated claim kinds that candidate selection and the Gap
+    # Finder use; claims of other kinds are stored but never compared.
+    compare_kinds: str = "finding,design_choice"
+
     # Gap finder (src/agents/gap_finder.py)
     gap_claims_per_call: int = 30
     gap_min_novelty_score: float = 0.0
@@ -98,6 +110,7 @@ class Settings(BaseModel):
     reasoning_effort_verifier: str | None = None
     reasoning_effort_gap: str | None = None
     reasoning_effort_report: str | None = None
+    reasoning_effort_classifier: str | None = None
 
     # Per-role chat deployments; each falls back to azure_openai_deployment.
     model_extractor: str | None = None
@@ -105,6 +118,7 @@ class Settings(BaseModel):
     model_verifier: str | None = None
     model_gap: str | None = None
     model_report: str | None = None
+    model_classifier: str | None = None
 
     # Foundry IQ: active only when enabled and all three AZURE_FOUNDRY_IQ_*
     # variables are set. Off or unconfigured means no upload and no queries.
@@ -132,6 +146,18 @@ class Settings(BaseModel):
     @classmethod
     def _strip_trailing_slash(cls, value: str | None) -> str | None:
         return value.rstrip("/") if value else value
+
+    @field_validator("compare_kinds")
+    @classmethod
+    def _known_kinds(cls, value: str) -> str:
+        unknown = sorted(set(_split_kinds(value)) - set(CLAIM_KINDS))
+        if unknown:
+            raise ValueError(f"Unknown claim kinds in compare_kinds: {', '.join(unknown)}")
+        return value
+
+    def compare_kind_set(self) -> frozenset[str]:
+        """Return the claim kinds that are compared, from ``compare_kinds``."""
+        return frozenset(_split_kinds(self.compare_kinds))
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> Settings:
@@ -201,6 +227,10 @@ class Settings(BaseModel):
             "contradiction_check_max_tokens": self.contradiction_check_max_tokens_effective(),
         }
         return data
+
+
+def _split_kinds(value: str) -> list[str]:
+    return [part.strip().lower() for part in value.split(",") if part.strip()]
 
 
 @lru_cache(maxsize=1)

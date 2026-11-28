@@ -50,6 +50,14 @@ class StubEmpty:
         pass
 
 
+class StubClassifier:
+    async def classify(self, claims, titles=None):
+        return list(claims)
+
+    async def close(self):
+        pass
+
+
 class CountingUploader:
     def __init__(self) -> None:
         self.calls = 0
@@ -71,6 +79,7 @@ def _cartographer(uploader=None) -> CartographerAgent:
         foundry_uploader=uploader,
     )
     carto._extractor = StubExtractor()
+    carto._classifier = StubClassifier()
     carto._comparator = StubEmpty()
     carto._gap_finder = StubEmpty()
     return carto

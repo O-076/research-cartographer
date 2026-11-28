@@ -1,7 +1,8 @@
-"""Score the Comparator against a development edge set.
+"""Score the Comparator and the claim kind classifier against development sets.
 
 Usage:
     python scripts/score_dev.py edges [--set eval/dev/edges_dev_v1.json] [--max-usd 1.00]
+    python scripts/score_dev.py claims [--set eval/dev/claims_dev_v1.json] [--max-usd 1.00]
 
 Feeds every pair of the set through the real Comparator code path
 (``ComparatorAgent.compare_pairs``: prompt builder, batching by paper pair,
@@ -13,6 +14,12 @@ Writes ``runs/<run_id>/dev_edges.csv`` (with the stage each pair was dropped
 at), ``dev_edges_summary.json``, ``dev_edges_trace.jsonl`` (every stage per
 pair) and ``rejected_rows.jsonl`` (reply rows that match no pair, and repeat
 rows for a pair, exactly as returned).
+
+``claims`` classifies every claim of the claim set (except gold_kind
+not_supported) through ``ClaimClassifierAgent.classify`` and prints the 4 by
+4 confusion matrix plus the shares kept and excluded by ``compare_kinds``.
+The claim set has no quotes, so each claim's text is sent in the quote's
+place. Writes ``dev_claims.csv`` and ``dev_claims_summary.json``.
 """
 
 from __future__ import annotations
@@ -36,10 +43,19 @@ from scripts import dev_common  # noqa: E402
 from src.agents.base_agent import BudgetExceededError  # noqa: E402
 from src.agents.comparator import BAD_PAIR as BAD_PAIR_NUMBER  # noqa: E402
 from src.agents.comparator import DUPLICATE as DUPLICATE_ROW  # noqa: E402
+from src.core.config import CLAIM_KINDS, get_settings  # noqa: E402
 from src.core.log_format import configure_logging  # noqa: E402
 from src.graph.schema import Claim  # noqa: E402
 
 DEFAULT_SET = PROJECT_ROOT / "eval" / "dev" / "edges_dev_v1.json"
+DEFAULT_CLAIMS_SET = PROJECT_ROOT / "eval" / "dev" / "claims_dev_v1.json"
+NOT_SUPPORTED = "not_supported"
+KEEP_KINDS = ("finding", "design_choice")
+EXCLUDE_KINDS = ("trivia", "background")
+NO_QUOTE_NOTE = (
+    "Note: the claim set has no quotes, so each claim's text was sent in the quote's place."
+)
+CLAIM_CSV_FIELDS = ("item", "paper", "gold_kind", "predicted_kind", "compared")
 NONE = "NONE"
 GOLD_DIRECTION = {"a_to_b": "ab", "b_to_a": "ba"}
 WEIGHTED_LABEL = "estimated precision on the baseline's accepted pairs"
@@ -385,6 +401,127 @@ async def run_edges(set_path: Path, agent, ledger, out_dir: Path) -> dict[str, A
     return summary
 
 
+# ---------------------------------------------------------------------------
+# Claim kinds
+# ---------------------------------------------------------------------------
+
+
+def build_claims(items: list[dict[str, Any]]) -> tuple[list[Claim], dict[str, str]]:
+    """Return one Claim per item (id = item, no quote) and paper titles."""
+    claims: list[Claim] = []
+    titles: dict[str, str] = {}
+    for item in items:
+        paper_id = _paper_id(item["paper"])
+        titles[paper_id] = item["paper"]
+        claims.append(
+            Claim(
+                id=item["item"],
+                paper_id=paper_id,
+                text=item["text"],
+                type=item.get("type") or "finding",
+                section=item.get("section") or "unknown",
+            )
+        )
+    return claims, titles
+
+
+def _share(numerator: int, denominator: int) -> float | None:
+    return numerator / denominator if denominator else None
+
+
+def score_kinds(
+    items: list[dict[str, Any]], predicted: dict[str, str], compare_kinds: frozenset[str]
+) -> dict[str, Any]:
+    """Confusion matrix (gold rows, predicted columns) and filter shares."""
+    matrix = {gold: dict.fromkeys(CLAIM_KINDS, 0) for gold in CLAIM_KINDS}
+    for item in items:
+        matrix[item["gold_kind"]][predicted[item["item"]]] += 1
+    keep = [i for i in items if i["gold_kind"] in KEEP_KINDS]
+    drop = [i for i in items if i["gold_kind"] in EXCLUDE_KINDS]
+    kept = sum(1 for i in keep if predicted[i["item"]] in compare_kinds)
+    excluded = sum(1 for i in drop if predicted[i["item"]] not in compare_kinds)
+    return {
+        "claims": len(items),
+        "compare_kinds": sorted(compare_kinds),
+        "confusion": matrix,
+        "correct": sum(matrix[k][k] for k in CLAIM_KINDS),
+        "gold_keep": len(keep),
+        "gold_keep_kept": kept,
+        "gold_keep_kept_share": _share(kept, len(keep)),
+        "gold_exclude": len(drop),
+        "gold_exclude_excluded": excluded,
+        "gold_exclude_excluded_share": _share(excluded, len(drop)),
+    }
+
+
+def kinds_report(metrics: dict[str, Any], usage: dict[str, Any], skipped: int) -> str:
+    m = metrics
+    width = max(len(k) for k in CLAIM_KINDS) + 2
+    header = "gold / predicted".ljust(width + 4)
+    lines = [
+        NO_QUOTE_NOTE,
+        f"claims classified: {m['claims']} ({skipped} with gold_kind {NOT_SUPPORTED} skipped)",
+        f"compare_kinds: {','.join(m['compare_kinds'])}",
+        "",
+        header + "".join(k.rjust(width) for k in CLAIM_KINDS),
+    ]
+    for gold in CLAIM_KINDS:
+        row = m["confusion"][gold]
+        lines.append(
+            gold.ljust(width + 4) + "".join(str(row[k]).rjust(width) for k in CLAIM_KINDS)
+        )
+    lines += [
+        "",
+        f"correct: {m['correct']} of {m['claims']}",
+        f"gold finding and design_choice kept for comparison: {m['gold_keep_kept']} of "
+        f"{m['gold_keep']} ({_fmt(m['gold_keep_kept_share'])})",
+        f"gold trivia and background excluded: {m['gold_exclude_excluded']} of "
+        f"{m['gold_exclude']} ({_fmt(m['gold_exclude_excluded_share'])})",
+        dev_common.format_totals(usage),
+    ]
+    return "\n".join(lines)
+
+
+async def run_claims(set_path: Path, agent, ledger, out_dir: Path) -> dict[str, Any]:
+    """Classify the claim set, score it, write the CSV and summary JSON."""
+    data = load_set(set_path)
+    items = [i for i in data["claims"] if i["gold_kind"] != NOT_SUPPORTED]
+    skipped = len(data["claims"]) - len(items)
+    claims, titles = build_claims(items)
+    classified = await agent.classify(claims, titles)
+    predicted = {claim.id: claim.kind for claim in classified}
+    compare_kinds = get_settings().compare_kind_set()
+    metrics = score_kinds(items, predicted, compare_kinds)
+    usage = dev_common.totals(dev_common.ledger_rows(ledger))
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    with (out_dir / "dev_claims.csv").open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=CLAIM_CSV_FIELDS)
+        writer.writeheader()
+        for item in items:
+            kind = predicted[item["item"]]
+            writer.writerow({
+                "item": item["item"], "paper": item["paper"], "gold_kind": item["gold_kind"],
+                "predicted_kind": kind, "compared": kind in compare_kinds,
+            })
+    summary = {
+        "set": str(set_path),
+        "set_name": data.get("name"),
+        "run_id": ledger.run_id,
+        "deployment": getattr(agent, "_openai_deployment", None),
+        "quotes": "claim text sent in place of the quote",
+        "skipped_not_supported": skipped,
+        "metrics": metrics,
+        "usage": usage,
+        "classifier": dict(agent.last_stats),
+    }
+    (out_dir / "dev_claims_summary.json").write_text(
+        json.dumps(summary, indent=2) + "\n", encoding="utf-8"
+    )
+    print(kinds_report(metrics, usage, skipped))
+    return summary
+
+
 def _write_jsonl(path: Path, records) -> None:
     with path.open("w", encoding="utf-8") as handle:
         for record in records:
@@ -397,19 +534,26 @@ def main() -> int:
     edges = sub.add_parser("edges", help="score the Comparator on a dev edge set")
     edges.add_argument("--set", type=Path, default=DEFAULT_SET)
     edges.add_argument("--max-usd", type=float, default=1.00)
+    claims = sub.add_parser("claims", help="score the claim kind classifier on a dev claim set")
+    claims.add_argument("--set", type=Path, default=DEFAULT_CLAIMS_SET)
+    claims.add_argument("--max-usd", type=float, default=1.00)
     args = parser.parse_args()
     configure_logging()
 
-    dev_common.prepare_env(args.max_usd, "dev-edges")
+    dev_common.prepare_env(args.max_usd, f"dev-{args.command}")
+    from src.agents.claim_classifier import ClaimClassifierAgent
     from src.agents.comparator import ComparatorAgent
     from src.core.ledger import get_ledger
 
     ledger = get_ledger()
-    agent = ComparatorAgent()
+    if args.command == "claims":
+        agent, run, written = ClaimClassifierAgent(), run_claims, "dev_claims"
+    else:
+        agent, run, written = ComparatorAgent(), run_edges, "dev_edges"
 
     async def go() -> None:
         try:
-            await run_edges(args.set, agent, ledger, ledger.run_dir)
+            await run(args.set, agent, ledger, ledger.run_dir)
         finally:
             await agent.close()
 
@@ -419,7 +563,7 @@ def main() -> int:
         usage = dev_common.totals(dev_common.ledger_rows(ledger))
         print(f"Stopped: {exc}. No metrics written.\n{dev_common.format_totals(usage)}")
         return dev_common.BUDGET_EXIT_CODE
-    print(f"\nWrote {ledger.run_dir / 'dev_edges.csv'} and dev_edges_summary.json")
+    print(f"\nWrote {ledger.run_dir / (written + '.csv')} and {written}_summary.json")
     return 0
 
 
