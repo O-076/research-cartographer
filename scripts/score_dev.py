@@ -9,7 +9,10 @@ parser, strength filter and contradiction check). Makes live Azure OpenAI
 calls when run; the response cache is on, so a rerun with unchanged prompts
 costs nothing. Never touches Neo4j.
 
-Writes ``runs/<run_id>/dev_edges.csv`` and ``dev_edges_summary.json``.
+Writes ``runs/<run_id>/dev_edges.csv`` (with the stage each pair was dropped
+at), ``dev_edges_summary.json``, ``dev_edges_trace.jsonl`` (every stage per
+pair) and ``rejected_rows.jsonl`` (reply rows that match no pair, and repeat
+rows for a pair, exactly as returned).
 """
 
 from __future__ import annotations
@@ -20,6 +23,7 @@ import csv
 import hashlib
 import json
 import sys
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -30,13 +34,27 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from scripts import dev_common  # noqa: E402
 from src.agents.base_agent import BudgetExceededError  # noqa: E402
+from src.agents.comparator import BAD_PAIR as BAD_PAIR_NUMBER  # noqa: E402
+from src.agents.comparator import DUPLICATE as DUPLICATE_ROW  # noqa: E402
 from src.graph.schema import Claim  # noqa: E402
 
 DEFAULT_SET = PROJECT_ROOT / "eval" / "dev" / "edges_dev_v1.json"
 NONE = "NONE"
 GOLD_DIRECTION = {"a_to_b": "ab", "b_to_a": "ba"}
 WEIGHTED_LABEL = "estimated precision on the baseline's accepted pairs"
-CSV_FIELDS = ("item", "stratum", "gold", "prediction", "direction", "strength", "reason")
+CSV_FIELDS = (
+    "item", "stratum", "gold", "prediction", "direction", "strength", "reason",
+    "raw_relation", "raw_direction", "raw_strength", "dropped_at", "drop_reason",
+)
+# dropped_at values; an empty value means the edge was kept.
+OMITTED = "omitted"
+MODEL_NONE = "model_none"
+VALIDATION = "validation"
+STRENGTH_FILTER = "strength_filter"
+CONTRADICTION_CHECK = "contradiction_check"
+BATCH_FAILED = "batch_failed"
+NOT_SENT = "not_sent"
+KEPT_LABEL = "kept"
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,11 +108,17 @@ def build_pairs(
     return pairs, titles
 
 
-async def predict(agent, items: list[dict[str, Any]]) -> dict[str, Prediction]:
-    """Run the Comparator on every pair; items without a kept edge are NONE."""
+async def predict(
+    agent, items: list[dict[str, Any]], events: list[dict[str, Any]] | None = None
+) -> dict[str, Prediction]:
+    """Run the Comparator on every pair; items without a kept edge are NONE.
+
+    When ``events`` is a list, the Comparator's stage events are appended to it.
+    """
     pairs, titles = build_pairs(items)
     found: dict[str, Prediction] = {}
-    async for edge in agent.compare_pairs(pairs, titles):
+    trace = events.append if events is not None else None
+    async for edge in agent.compare_pairs(pairs, titles, trace=trace):
         item, side = edge.source_claim_id.rsplit(":", 1)
         prediction = Prediction(
             relation=edge.type.upper(),
@@ -106,6 +130,109 @@ async def predict(agent, items: list[dict[str, Any]]) -> dict[str, Prediction]:
         if current is None or (prediction.strength or 0) > (current.strength or 0):
             found[item] = prediction
     return {item["item"]: found.get(item["item"], Prediction(NONE)) for item in items}
+
+
+def _raw(value: Any) -> str:
+    """A raw reply value as returned: strings as is, anything else as JSON."""
+    return value if isinstance(value, str) else json.dumps(value)
+
+
+def _check_reason(check: dict[str, Any]) -> str:
+    if check.get("skipped"):
+        return "skipped: spend cap reached"
+    if check.get("error"):
+        return f"check failed: {check['error']}"
+    return (
+        f"same_scope={json.dumps(check.get('same_scope'))} "
+        f"conflict={json.dumps(check.get('conflict'))}: {check.get('reason', '')}"
+    )
+
+
+def fold_trace(
+    items: list[dict[str, Any]], events: list[dict[str, Any]]
+) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]]]:
+    """Fold Comparator stage events into one record per item.
+
+    Returns (records by item, rejected rows). A record holds the batch, every
+    reply row matched to the pair, the strength and check stages, the raw
+    relation, direction and strength of the shown row (the accepted row if
+    any, else the first matched row), ``dropped_at`` and ``drop_reason``.
+    Rejected rows are reply rows that match no pair, plus repeat rows for a
+    pair, each with the batch number and the row exactly as returned.
+    """
+    by_pair = {(f"{i['item']}:a", f"{i['item']}:b"): i["item"] for i in items}
+    records: dict[str, dict[str, Any]] = {
+        i["item"]: {"item": i["item"], "batch": None, "batch_status": None, "rows": [],
+                    "strength": None, "check": None}
+        for i in items
+    }
+    rejected_rows: list[dict[str, Any]] = []
+    for event in events:
+        kind, batch = event["event"], event["batch"]
+        if kind == "batch":
+            for pair in event["pairs"]:
+                record = records[by_pair[tuple(pair)]]
+                record["batch"], record["batch_status"] = batch, event["status"]
+                if event.get("error"):
+                    record["batch_error"] = event["error"]
+            continue
+        pair = event.get("pair")
+        if kind == "row" and pair is None:
+            reason = event["reason"] or BAD_PAIR_NUMBER
+            rejected_rows.append({"batch": batch, "row": event["row"], "reason": reason})
+            continue
+        record = records[by_pair[tuple(pair)]]
+        if kind == "row":
+            row = {"row": event["row"], "status": event["status"], "reason": event["reason"]}
+            record["rows"].append(row)
+            if event["reason"] == DUPLICATE_ROW:
+                rejected_rows.append({
+                    "batch": batch, "row": event["row"], "reason": DUPLICATE_ROW,
+                    "pair_number": event["row"][0],
+                })
+        elif kind in ("strength", "check"):
+            record[kind] = {k: v for k, v in event.items() if k not in ("event", "batch", "pair")}
+
+    for record in records.values():
+        _decide(record)
+    return records, rejected_rows
+
+
+def _decide(record: dict[str, Any]) -> None:
+    """Set the raw columns, ``dropped_at`` and ``drop_reason`` of one record."""
+    rows = record["rows"]
+    accepted = [r for r in rows if r["status"] == "accepted"]
+    shown = accepted[0] if accepted else (rows[0] if rows else None)
+    raw = shown["row"] if shown else None
+    record["raw_relation"] = _raw(raw[1]) if raw else ""
+    record["raw_direction"] = _raw(raw[2]) if raw else ""
+    record["raw_strength"] = _raw(raw[3]) if raw else ""
+    strength, check = record["strength"], record["check"]
+    if record["batch_status"] is None:
+        dropped, reason = NOT_SENT, "batch not sent"
+    elif record["batch_status"] != "ok":
+        dropped = BATCH_FAILED
+        reason = f"{record['batch_status']}: {record.get('batch_error', '')}".rstrip(": ")
+    elif shown is None:
+        dropped, reason = OMITTED, "pair not listed in the reply"
+    elif shown["status"] == "none":
+        dropped, reason = MODEL_NONE, "row labelled NONE"
+    elif shown["status"] == "rejected":
+        dropped, reason = VALIDATION, shown["reason"]
+    elif strength is not None and not strength["passed"]:
+        dropped = STRENGTH_FILTER
+        reason = f"strength {strength['strength']} < threshold {strength['threshold']}"
+    elif check is not None and not check["keep"]:
+        dropped, reason = CONTRADICTION_CHECK, _check_reason(check)
+    else:
+        dropped, reason = "", ""
+    record["dropped_at"], record["drop_reason"] = dropped, reason
+
+
+def dropped_counts(records: dict[str, dict[str, Any]]) -> dict[str, int]:
+    """Count records per ``dropped_at`` value; kept edges count as "kept"."""
+    counts = Counter(r["dropped_at"] or KEPT_LABEL for r in records.values())
+    return dict(sorted(counts.items()))
 
 
 def _is_gold_none(item: dict[str, Any]) -> bool:
@@ -163,10 +290,15 @@ def score(
     }
 
 
-def table(items: list[dict[str, Any]], predictions: dict[str, Prediction]) -> list[dict[str, Any]]:
+def table(
+    items: list[dict[str, Any]],
+    predictions: dict[str, Prediction],
+    records: dict[str, dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
     rows = []
     for i in items:
         p = predictions[i["item"]]
+        record = (records or {}).get(i["item"], {})
         rows.append(
             {
                 "item": i["item"],
@@ -176,6 +308,7 @@ def table(items: list[dict[str, Any]], predictions: dict[str, Prediction]) -> li
                 "direction": p.direction,
                 "strength": "" if p.strength is None else round(p.strength, 3),
                 "reason": p.reason,
+                **{f: record.get(f, "") for f in CSV_FIELDS[7:]},
             }
         )
     return rows
@@ -185,7 +318,12 @@ def _fmt(value: float | None) -> str:
     return "n/a" if value is None else f"{value:.3f}"
 
 
-def report(metrics: dict[str, Any], usage: dict[str, Any], rows: list[dict[str, Any]]) -> str:
+def report(
+    metrics: dict[str, Any],
+    usage: dict[str, Any],
+    rows: list[dict[str, Any]],
+    drops: dict[str, int] | None = None,
+) -> str:
     m = metrics
     lines = [
         f"false edges: {m['false_edges']} of {m['gold_none']} gold NONE pairs",
@@ -195,6 +333,10 @@ def report(metrics: dict[str, Any], usage: dict[str, Any], rows: list[dict[str, 
         f"precision among kept pairs: {_fmt(m['precision_kept'])} ({m['kept']} kept)",
         f"{WEIGHTED_LABEL}: {_fmt(m['weighted_precision_kept'])}",
         dev_common.format_totals(usage),
+    ]
+    if drops is not None:
+        lines.append("dropped_at: " + "  ".join(f"{k} {v}" for k, v in drops.items()))
+    lines += [
         "",
         "\t".join(CSV_FIELDS),
     ]
@@ -206,9 +348,12 @@ async def run_edges(set_path: Path, agent, ledger, out_dir: Path) -> dict[str, A
     """Predict, score, write the CSV and summary JSON, return the summary."""
     data = load_set(set_path)
     items = data["pairs"]
-    predictions = await predict(agent, items)
+    events: list[dict[str, Any]] = []
+    predictions = await predict(agent, items, events)
+    records, rejected_rows = fold_trace(items, events)
+    drops = dropped_counts(records)
     metrics = score(items, predictions, stratum_weights(data["sampling"]))
-    rows = table(items, predictions)
+    rows = table(items, predictions, records)
     usage = dev_common.totals(dev_common.ledger_rows(ledger))
 
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -216,6 +361,8 @@ async def run_edges(set_path: Path, agent, ledger, out_dir: Path) -> dict[str, A
         writer = csv.DictWriter(handle, fieldnames=CSV_FIELDS)
         writer.writeheader()
         writer.writerows(rows)
+    _write_jsonl(out_dir / "dev_edges_trace.jsonl", records.values())
+    _write_jsonl(out_dir / "rejected_rows.jsonl", rejected_rows)
     summary = {
         "set": str(set_path),
         "set_name": data.get("name"),
@@ -224,12 +371,20 @@ async def run_edges(set_path: Path, agent, ledger, out_dir: Path) -> dict[str, A
         "metrics": metrics,
         "usage": usage,
         "comparator": dict(agent.last_stats),
+        "dropped_at": drops,
+        "rejected_rows": len(rejected_rows),
     }
     (out_dir / "dev_edges_summary.json").write_text(
         json.dumps(summary, indent=2) + "\n", encoding="utf-8"
     )
-    print(report(metrics, usage, rows))
+    print(report(metrics, usage, rows, drops))
     return summary
+
+
+def _write_jsonl(path: Path, records) -> None:
+    with path.open("w", encoding="utf-8") as handle:
+        for record in records:
+            handle.write(json.dumps(record) + "\n")
 
 
 def main() -> int:

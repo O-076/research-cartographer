@@ -13,6 +13,7 @@ from src.agents.comparator import (
     ComparatorAgent,
     _edge_id,
     build_user_message,
+    classify_rows,
     parse_compact_reply,
 )
 from src.agents.base_agent import LLMResponseError
@@ -275,3 +276,34 @@ def test_compare_pairs_batches_by_paper_pair_on_the_same_path():
         (e.source_claim_id, e.type, e.target_claim_id) for e in edges
     }
     assert len([r for r in agent.requests if _is_compare(r)]) == 2
+
+
+def test_classify_rows_names_each_rejection_reason():
+    raw = json.dumps(
+        {
+            "r": [
+                [1, "SUPPORTS", "ab", 0.9, "ok"],
+                [9, "SUPPORTS", "ab", 0.9, "pair out of range"],
+                [2, "MAYBE", "ab", 0.9, "relation"],
+                [2, "EXTENDS", "a_to_b", 0.9, "direction"],
+                [2, "EXTENDS", "ab", "0.9", "strength"],
+                [1, "REFINES", "ab", 0.8, "repeat"],
+                [2, "NONE", "ab", 0.0, "none"],
+                [1, "SUPPORTS"],
+            ]
+        }
+    )
+    results = classify_rows(raw, n_pairs=2)
+    assert [(r.pair_number, r.status, r.reason) for r in results] == [
+        (1, "accepted", ""),
+        (None, "rejected", "bad pair number"),
+        (2, "rejected", "bad relation"),
+        (2, "rejected", "bad direction"),
+        (2, "rejected", "bad strength"),
+        (1, "rejected", "duplicate"),
+        (2, "none", ""),
+        (None, "rejected", "other"),
+    ]
+    assert results[1].row == [9, "SUPPORTS", "ab", 0.9, "pair out of range"]
+    verdicts, rejected = parse_compact_reply(raw, n_pairs=2)
+    assert [v.pair_number for v in verdicts] == [1] and rejected == 6

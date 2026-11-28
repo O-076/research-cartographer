@@ -141,3 +141,120 @@ def test_totals_split_calls_and_cache_hits():
     t = dev_common.totals(rows)
     assert (t["calls"], t["cache_hits"], t["failed"], t["prompt_tokens"]) == (2, 1, 1, 10)
     assert t["cost_usd"] == 0.5 and t["unpriced_rows"] == 1
+
+
+# Trace set: one invented item per stage outcome, all in one paper pair.
+TRACE_ITEMS = {
+    "T1": "Kappa gains 2 points with warmup.",  # kept
+    "T2": "Kappa uses 8 heads.",  # omitted by the model
+    "T3": "Kappa runs on one GPU.",  # labelled NONE
+    "T4": "Kappa converges in 3 epochs.",  # bad direction
+    "T5": "Kappa prefers small batches.",  # below the strength threshold
+    "T6": "Kappa improves with loss Q.",  # contradiction check rejects
+    "T7": "Kappa degrades with dropout.",  # contradiction check keeps
+}
+TRACE_ROWS = {
+    "T1": ["SUPPORTS", "ab", 0.9],
+    "T3": ["NONE", "ab", 0.0],
+    "T4": ["SUPPORTS", "a_to_b", 0.9],
+    "T5": ["EXTENDS", "ba", 0.1],
+    "T6": ["CONTRADICTS", "ab", 0.8],
+    "T7": ["CONTRADICTS", "ab", 0.8],
+}
+UNMATCHED = [[99, "SUPPORTS", "ab", 0.9, "no such pair"], ["junk"]]
+
+
+def _trace_set(tmp_path):
+    pairs = [
+        {
+            "item": item,
+            "stratum": "SUPPORTS",
+            "claim_a": {"paper": P1, "text": text},
+            "claim_b": {"paper": P2, "text": f"Lambda counterpart of: {text}"},
+            "gold_relations": ["NONE"],
+            "gold_direction": None,
+        }
+        for item, text in TRACE_ITEMS.items()
+    ]
+    path = tmp_path / "trace_set.json"
+    path.write_text(json.dumps({"name": "trace", "sampling": SAMPLING, "pairs": pairs}))
+    return path
+
+
+def _trace_llm(body: dict) -> dict:
+    system, user = (m["content"] for m in body["messages"])
+    item_by_text = {text: item for item, text in TRACE_ITEMS.items()}
+    if system == _CONTRADICTION_CHECK_PROMPT:
+        keep = item_by_text[_CHECK_A.search(user).group(1)] == "T7"
+        return chat_response(json.dumps(
+            {"same_scope": True, "conflict": keep, "reason": "check reason"}
+        ))
+    rows = []
+    for number, text_a in _PAIR.findall(user):
+        item = item_by_text[text_a]
+        if item in TRACE_ROWS:
+            rows.append([int(number), *TRACE_ROWS[item], f"reason {item}"])
+            if item == "T1":
+                rows.append([int(number), "REFINES", "ab", 0.7, "repeat"])
+    return chat_response(json.dumps({"r": rows + UNMATCHED}))
+
+
+def test_trace_records_the_stage_each_pair_is_dropped_at(tmp_path, capsys):
+    agent = fake(ComparatorAgent)(responses=[_trace_llm])
+    out_dir = tmp_path / "out"
+    summary = asyncio.run(
+        score_dev.run_edges(_trace_set(tmp_path), agent, get_ledger(), out_dir)
+    )
+    with (out_dir / "dev_edges.csv").open(encoding="utf-8") as handle:
+        rows = {r["item"]: r for r in csv.DictReader(handle)}
+    got = {k: (r["dropped_at"], r["raw_relation"], r["raw_direction"], r["raw_strength"])
+           for k, r in rows.items()}
+    assert got == {
+        "T1": ("", "SUPPORTS", "ab", "0.9"),
+        "T2": ("omitted", "", "", ""),
+        "T3": ("model_none", "NONE", "ab", "0.0"),
+        "T4": ("validation", "SUPPORTS", "a_to_b", "0.9"),
+        "T5": ("strength_filter", "EXTENDS", "ba", "0.1"),
+        "T6": ("contradiction_check", "CONTRADICTS", "ab", "0.8"),
+        "T7": ("", "CONTRADICTS", "ab", "0.8"),
+    }
+    assert rows["T4"]["drop_reason"] == "bad direction"
+    assert rows["T5"]["drop_reason"] == "strength 0.1 < threshold 0.15"
+    assert rows["T6"]["drop_reason"] == "same_scope=true conflict=false: check reason"
+    assert rows["T7"]["prediction"] == "CONTRADICTS"
+
+    drops = {"contradiction_check": 1, "kept": 2, "model_none": 1, "omitted": 1,
+             "strength_filter": 1, "validation": 1}
+    assert summary["dropped_at"] == drops
+    out = capsys.readouterr().out
+    assert ("dropped_at: contradiction_check 1  kept 2  model_none 1  omitted 1  "
+            "strength_filter 1  validation 1") in out
+
+    rejected = [json.loads(line) for line in
+                (out_dir / "rejected_rows.jsonl").read_text().splitlines()]
+    assert {"batch": 1, "row": UNMATCHED[0], "reason": "bad pair number"} in rejected
+    assert {"batch": 1, "row": UNMATCHED[1], "reason": "other"} in rejected
+    repeat = [r for r in rejected if r["reason"] == "duplicate"]
+    assert len(repeat) == 1 and repeat[0]["row"][1:] == ["REFINES", "ab", 0.7, "repeat"]
+
+    trace = {json.loads(line)["item"]: json.loads(line) for line in
+             (out_dir / "dev_edges_trace.jsonl").read_text().splitlines()}
+    assert trace["T6"]["check"]["same_scope"] is True
+    assert trace["T6"]["check"]["conflict"] is False
+    assert trace["T5"]["strength"]["threshold"] == 0.15
+
+
+def test_trace_leaves_request_bodies_unchanged(tmp_path):
+    data = score_dev.load_set(_trace_set(tmp_path))
+    pairs, titles = score_dev.build_pairs(data["pairs"])
+
+    traced = fake(ComparatorAgent)(responses=[_trace_llm])
+    asyncio.run(score_dev.predict(traced, data["pairs"], []))
+    plain = fake(ComparatorAgent)(responses=[_trace_llm])
+
+    async def untraced():
+        return [e async for e in plain.compare_pairs(pairs, titles)]
+
+    asyncio.run(untraced())
+    dump = lambda agent: sorted(json.dumps(r["body"]) for r in agent.requests)  # noqa: E731
+    assert dump(traced) == dump(plain)

@@ -109,50 +109,96 @@ def _is_number(value: Any) -> bool:
     )
 
 
-def parse_compact_reply(raw: str, n_pairs: int) -> tuple[list[PairVerdict], int]:
-    """Parse ``{"r": [[n, relation, direction, strength, reason], ...]}``.
+# Row statuses and rejection reasons of classify_rows.
+ROW_ACCEPTED, ROW_NONE, ROW_REJECTED = "accepted", "none", "rejected"
+BAD_PAIR, BAD_RELATION, BAD_DIRECTION = "bad pair number", "bad relation", "bad direction"
+BAD_STRENGTH, DUPLICATE, OTHER = "bad strength", "duplicate", "other"
 
-    Returns the accepted rows and the number of rejected rows. A row is
-    rejected when it is not a 5-item list, ``n`` is not a pair number of this
-    batch (1..n_pairs), the relation is not one of ``RELATIONS``, the
-    direction is not "ab" or "ba", or the strength is not a number in [0, 1].
-    A second row for the same pair number is rejected too. Rows labelled
-    NONE are skipped without counting as rejected. Raises ``LLMResponseError``
-    when the reply is not a JSON object with an ``"r"`` list.
+
+@dataclass(frozen=True, slots=True)
+class RowResult:
+    """How one row of the compact reply was handled.
+
+    ``row`` is the row exactly as returned. ``pair_number`` is set when the
+    row names a pair number of the batch (1..n_pairs), else None.
+    ``verdict`` is set only for accepted rows.
     """
+
+    row: Any
+    pair_number: int | None
+    status: str  # ROW_ACCEPTED, ROW_NONE or ROW_REJECTED
+    reason: str = ""
+    verdict: PairVerdict | None = None
+
+
+def _load_reply(raw: str) -> list[Any]:
     try:
         data = json.loads(_strip_markdown_fences(raw).strip())
     except json.JSONDecodeError as exc:
         raise LLMResponseError(f"Comparator reply is not valid JSON: {raw[:200]}") from exc
     if not isinstance(data, dict) or not isinstance(data.get("r"), list):
         raise LLMResponseError('Comparator reply is not an object with an "r" list')
+    return data["r"]
 
-    verdicts: list[PairVerdict] = []
+
+def _valid_pair_number(number: Any, n_pairs: int) -> bool:
+    return isinstance(number, int) and not isinstance(number, bool) and 1 <= number <= n_pairs
+
+
+def classify_rows(raw: str, n_pairs: int) -> list[RowResult]:
+    """Classify every row of ``{"r": [[n, relation, direction, strength, reason], ...]}``.
+
+    A row is rejected when it is not a 5-item list (``other``), ``n`` is not a
+    pair number of this batch, the relation is not one of ``RELATIONS``, the
+    direction is not "ab" or "ba", the strength is not a number in [0, 1], or
+    an earlier row for the same pair number was accepted (``duplicate``).
+    Rows labelled NONE get status ``none``. Raises ``LLMResponseError`` when
+    the reply is not a JSON object with an ``"r"`` list.
+    """
+    results: list[RowResult] = []
     seen: set[int] = set()
-    rejected = 0
-    for row in data["r"]:
+    for row in _load_reply(raw):
         if not (isinstance(row, list) and len(row) == 5):
-            rejected += 1
+            results.append(RowResult(row, None, ROW_REJECTED, OTHER))
             continue
         number, relation, direction, strength, reason = row
+        pair_number = number if _valid_pair_number(number, n_pairs) else None
         if relation == "NONE":
+            results.append(RowResult(row, pair_number, ROW_NONE))
             continue
-        if (
-            not isinstance(number, int)
-            or isinstance(number, bool)
-            or not 1 <= number <= n_pairs
-            or number in seen
-            or relation not in RELATIONS
-            or direction not in DIRECTIONS
-            or not _is_number(strength)
-            or not 0.0 <= strength <= 1.0
-        ):
-            rejected += 1
+        problem = ""
+        if pair_number is None:
+            problem = BAD_PAIR
+        elif relation not in RELATIONS:
+            problem = BAD_RELATION
+        elif direction not in DIRECTIONS:
+            problem = BAD_DIRECTION
+        elif not _is_number(strength) or not 0.0 <= strength <= 1.0:
+            problem = BAD_STRENGTH
+        elif pair_number in seen:
+            problem = DUPLICATE
+        if problem:
+            results.append(RowResult(row, pair_number, ROW_REJECTED, problem))
             continue
-        seen.add(number)
-        verdicts.append(
-            PairVerdict(number, relation, direction, float(strength), str(reason).strip())
+        seen.add(pair_number)
+        verdict = PairVerdict(
+            pair_number, relation, direction, float(strength), str(reason).strip()
         )
+        results.append(RowResult(row, pair_number, ROW_ACCEPTED, verdict=verdict))
+    return results
+
+
+def parse_compact_reply(raw: str, n_pairs: int) -> tuple[list[PairVerdict], int]:
+    """Parse ``{"r": [[n, relation, direction, strength, reason], ...]}``.
+
+    Returns the accepted rows and the number of rejected rows (see
+    ``classify_rows``). Rows labelled NONE are skipped without counting as
+    rejected. Raises ``LLMResponseError`` when the reply is not a JSON object
+    with an ``"r"`` list.
+    """
+    results = classify_rows(raw, n_pairs)
+    verdicts = [r.verdict for r in results if r.verdict is not None]
+    rejected = sum(1 for r in results if r.status == ROW_REJECTED)
     return verdicts, rejected
 
 
@@ -182,12 +228,12 @@ def build_check_message(claim_a: Claim, claim_b: Claim, titles: dict[str, str]) 
     )
 
 
-def parse_check_reply(raw: str) -> tuple[bool, str]:
-    """Return (keep, reason) for a contradiction check reply.
+def parse_check_details(raw: str) -> dict[str, Any]:
+    """Return ``same_scope``, ``conflict``, ``reason`` and ``keep`` of a check reply.
 
-    ``keep`` is True only when ``same_scope`` and ``conflict`` are both the
-    JSON value true. Raises ``LLMResponseError`` when the reply is not a JSON
-    object.
+    ``same_scope`` and ``conflict`` are the JSON values as returned (None when
+    missing). ``keep`` is True only when both are the JSON value true. Raises
+    ``LLMResponseError`` when the reply is not a JSON object.
     """
     try:
         data = json.loads(_strip_markdown_fences(raw).strip())
@@ -195,8 +241,24 @@ def parse_check_reply(raw: str) -> tuple[bool, str]:
         raise LLMResponseError(f"Contradiction check reply is not valid JSON: {raw[:200]}") from exc
     if not isinstance(data, dict):
         raise LLMResponseError("Contradiction check reply is not a JSON object")
-    keep = data.get("same_scope") is True and data.get("conflict") is True
-    return keep, str(data.get("reason") or "").strip()
+    same_scope, conflict = data.get("same_scope"), data.get("conflict")
+    return {
+        "same_scope": same_scope,
+        "conflict": conflict,
+        "reason": str(data.get("reason") or "").strip(),
+        "keep": same_scope is True and conflict is True,
+    }
+
+
+def parse_check_reply(raw: str) -> tuple[bool, str]:
+    """Return (keep, reason) for a contradiction check reply.
+
+    ``keep`` is True only when ``same_scope`` and ``conflict`` are both the
+    JSON value true. Raises ``LLMResponseError`` when the reply is not a JSON
+    object.
+    """
+    details = parse_check_details(raw)
+    return details["keep"], details["reason"]
 
 
 def batch_by_paper_pair(pairs: list[Pair], per_call: int) -> list[list[Pair]]:
@@ -222,6 +284,7 @@ class ComparatorAgent(BaseAgent):
         super().__init__(*args, **kwargs)
         self.last_stats: dict[str, int] = {}
         self._checks: dict[str, list[int]] = {}
+        self._trace: Callable[[dict[str, Any]], None] | None = None
 
     async def run_for_paper(
         self,
@@ -269,6 +332,7 @@ class ComparatorAgent(BaseAgent):
         )
         self.last_stats = {}
         self._checks = {}
+        self._trace = None
 
         if not new_claims or not existing_claims:
             logger.info("Nothing to compare, skipping")
@@ -286,14 +350,20 @@ class ComparatorAgent(BaseAgent):
         self,
         pairs: list[tuple[Claim, Claim]],
         titles: dict[str, str],
+        trace: Callable[[dict[str, Any]], None] | None = None,
     ) -> AsyncGenerator[Edge, None]:
         """Compare given (claim A, claim B) pairs on the same path as ``run``.
 
         Batching by paper pair, prompt, parser and strength filter are
         shared; only candidate selection is skipped.
+
+        ``trace``, when given, is called with one dict per stage event
+        (``batch``, ``row``, ``strength``, ``check``); see ``_emit``. It only
+        observes: request bodies are the same with or without it.
         """
         self.last_stats = {}
         self._checks = {}
+        self._trace = trace
         triples = [(a, b, 0.0) for a, b in pairs]
         batches = batch_by_paper_pair(triples, get_settings().comparator_pairs_per_call)
         async for edge in self._compare_batches(batches, titles):
@@ -306,6 +376,22 @@ class ComparatorAgent(BaseAgent):
     def _count(self, key: str, amount: int = 1) -> None:
         self.last_stats[key] = self.last_stats.get(key, 0) + amount
 
+    def _emit(self, event: str, batch_index: int, **fields: Any) -> None:
+        """Send one stage event to the trace callback, if one is set.
+
+        Events: ``batch`` (pairs as claim-id tuples, status ok / call_failed /
+        parse_failed), ``row`` (raw row as returned, pair as a claim-id tuple
+        or None, status, reason), ``strength`` (pair, strength, threshold,
+        passed) and ``check`` (pair, same_scope, conflict, reason, keep,
+        skipped). A failing callback is logged and ignored.
+        """
+        if self._trace is None:
+            return
+        try:
+            self._trace({"event": event, "batch": batch_index, **fields})
+        except Exception as exc:
+            logger.warning("Trace callback failed", extra={"error": str(exc)})
+
     async def _compare_batches(
         self, batches: list[list[Pair]], titles: dict[str, str]
     ) -> AsyncGenerator[Edge, None]:
@@ -313,12 +399,12 @@ class ComparatorAgent(BaseAgent):
         sem = asyncio.Semaphore(settings.comparator_concurrency)
 
         async def process_batch_with_sem(
-            batch: list[Pair],
+            index: int, batch: list[Pair],
         ) -> tuple[list[Edge], BudgetExceededError | None]:
             async with sem:
-                return await self._process_batch(batch, titles)
+                return await self._process_batch(batch, titles, index)
 
-        tasks = [process_batch_with_sem(batch) for batch in batches]
+        tasks = [process_batch_with_sem(i, batch) for i, batch in enumerate(batches, 1)]
         budget_error: BudgetExceededError | None = None
         for coro in asyncio.as_completed(tasks):
             # On a spend-cap stop, let batches already in flight finish and
@@ -345,10 +431,12 @@ class ComparatorAgent(BaseAgent):
 
     async def _check_contradiction(
         self, claim_a: Claim, claim_b: Claim, titles: dict[str, str]
-    ) -> tuple[bool, str]:
-        """Run the single-pair contradiction check. Returns (keep, reason).
+    ) -> dict[str, Any]:
+        """Run the single-pair contradiction check.
 
-        A failed call or an unparseable reply drops the edge with a WARNING.
+        Returns ``parse_check_details`` output (``keep``, ``reason``,
+        ``same_scope``, ``conflict``). A failed call or an unparseable reply
+        drops the edge with a WARNING; ``error`` then holds the message.
         ``BudgetExceededError`` propagates.
         """
         try:
@@ -360,7 +448,7 @@ class ComparatorAgent(BaseAgent):
                 purpose="verify_contradiction",
                 paper_id=claim_a.paper_id,
             )
-            return parse_check_reply(raw)
+            return parse_check_details(raw)
         except BudgetExceededError:
             raise
         except Exception as exc:
@@ -368,10 +456,16 @@ class ComparatorAgent(BaseAgent):
                 "Contradiction check failed; edge dropped",
                 extra={"paper_id": claim_a.paper_id, "error": str(exc)},
             )
-            return False, ""
+            return {
+                "keep": False,
+                "reason": "",
+                "same_scope": None,
+                "conflict": None,
+                "error": str(exc),
+            }
 
     async def _process_batch(
-        self, batch: list[Pair], titles: dict[str, str]
+        self, batch: list[Pair], titles: dict[str, str], batch_index: int = 0
     ) -> tuple[list[Edge], BudgetExceededError | None]:
         """Send one batch, parse the compact reply and build edges.
 
@@ -380,6 +474,7 @@ class ComparatorAgent(BaseAgent):
         """
         settings = get_settings()
         self._count("batches")
+        ids = [(pair[0].id, pair[1].id) for pair in batch]
         try:
             raw_response = await self.chat_completion(
                 user_prompt=build_user_message(batch, titles),
@@ -397,14 +492,28 @@ class ComparatorAgent(BaseAgent):
                 extra={"error": str(exc), "batch_pairs": len(batch)},
             )
             self._count("batches_failed")
+            self._emit("batch", batch_index, pairs=ids, status="call_failed", error=str(exc))
             return [], None
 
         try:
-            verdicts, rejected = parse_compact_reply(raw_response, len(batch))
+            rows = classify_rows(raw_response, len(batch))
         except LLMResponseError as exc:
             logger.error("Failed to parse comparator response", extra={"error": str(exc)})
             self._count("batches_failed")
+            self._emit("batch", batch_index, pairs=ids, status="parse_failed", error=str(exc))
             return [], None
+        self._emit("batch", batch_index, pairs=ids, status="ok")
+        for row in rows:
+            self._emit(
+                "row",
+                batch_index,
+                row=row.row,
+                pair=ids[row.pair_number - 1] if row.pair_number is not None else None,
+                status=row.status,
+                reason=row.reason,
+            )
+        verdicts = [row.verdict for row in rows if row.verdict is not None]
+        rejected = sum(1 for row in rows if row.status == ROW_REJECTED)
         if rejected:
             self._count("rows_rejected", rejected)
             logger.warning(
@@ -414,8 +523,19 @@ class ComparatorAgent(BaseAgent):
 
         results: list[Edge] = []
         budget_error: BudgetExceededError | None = None
+        threshold = settings.comparator_min_edge_strength
         for verdict in verdicts:
-            if verdict.strength < settings.comparator_min_edge_strength:
+            pair_ids = ids[verdict.pair_number - 1]
+            passed = verdict.strength >= threshold
+            self._emit(
+                "strength",
+                batch_index,
+                pair=pair_ids,
+                strength=verdict.strength,
+                threshold=threshold,
+                passed=passed,
+            )
+            if not passed:
                 continue
             claim_a, claim_b = batch[verdict.pair_number - 1][:2]
             check_reason = ""
@@ -423,13 +543,15 @@ class ComparatorAgent(BaseAgent):
                 counts = self._checks.setdefault(claim_a.paper_id, [0, 0])
                 if budget_error is not None:
                     counts[1] += 1
+                    self._emit("check", batch_index, pair=pair_ids, keep=False, skipped=True)
                     continue
                 try:
-                    keep, check_reason = await self._check_contradiction(
-                        claim_a, claim_b, titles
-                    )
+                    details = await self._check_contradiction(claim_a, claim_b, titles)
+                    keep, check_reason = details["keep"], details["reason"]
+                    self._emit("check", batch_index, pair=pair_ids, skipped=False, **details)
                 except BudgetExceededError as exc:
                     budget_error, keep = exc, False
+                    self._emit("check", batch_index, pair=pair_ids, keep=False, skipped=True)
                 counts[0 if keep else 1] += 1
                 self._count("contradiction_kept" if keep else "contradiction_dropped")
                 if not keep:
