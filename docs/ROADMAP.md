@@ -23,7 +23,6 @@ When a paper is uploaded, the graph updates live: claim nodes appear, edges form
 - The offline test suite in `tests/` uses a fake HTTP seam (`tests/fakes.py`); no test runs against Neo4j or live Azure endpoints.
 - Claim deduplication is not implemented (`docs/DECISIONS.md` section 1); `tests/test_extractor.py` pins the current behavior.
 - No maximum upload size on `POST /upload`.
-- Thresholds and limits live as constants in each module instead of in configuration.
 
 ## Backlog
 

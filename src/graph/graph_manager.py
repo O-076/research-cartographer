@@ -21,6 +21,7 @@ from src.graph.schema import (
     Edge,
     OpenQuestion,
     Paper,
+    browser_props,
     claim_to_props,
     concept_to_props,
     edge_to_props,
@@ -317,10 +318,11 @@ class GraphManager:
     # Edge (Relationship) CRUD
     # ------------------------------------------------------------------
 
-    async def add_edge(self, edge: Edge) -> bool:
+    async def add_edge(self, edge: Edge) -> bool | None:
         """Create a typed relationship between two claims.
 
-        Returns True if the edge was newly created, False if it already existed.
+        Returns True if the edge was newly created, False if it already existed,
+        and None if nothing was written because a claim id matched no node.
         """
         rel_type = EDGE_TYPE_TO_NEO4J.get(edge.type)
         if not rel_type:
@@ -355,7 +357,18 @@ class GraphManager:
                 },
             )
             record = await result.single()
-            created = bool(record["created"]) if record else True
+
+        if record is None:
+            logger.warning(
+                "Edge not written: source or target claim not found",
+                extra={
+                    "edge_id": edge.id,
+                    "source_claim_id": edge.source_claim_id,
+                    "target_claim_id": edge.target_claim_id,
+                },
+            )
+            return None
+        created = bool(record["created"])
 
         logger.info(
             "Edge written",
@@ -662,7 +675,7 @@ class GraphManager:
             edge_records = [record async for record in edges_result]
 
         nodes = [
-            {"label": record["label"], **dict(record["n"])}
+            {"label": record["label"], **browser_props(dict(record["n"]))}
             for record in node_records
         ]
         edges: list[dict[str, Any]] = []

@@ -88,7 +88,7 @@ Open `http://localhost:8000`, upload a few PDFs on the same topic, and watch the
 
 See `.env.example` for the full list. You will need:
 
-- Azure AI Foundry IQ endpoint, key and knowledge base ID (checked at startup)
+- Azure AI Foundry IQ endpoint, key and knowledge base ID (optional; missing values do not stop startup)
 - Azure OpenAI endpoint, key, and deployment names
 - Neo4j AuraDB connection URI and credentials
 

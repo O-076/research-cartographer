@@ -269,7 +269,7 @@ Optional:
 
 ## Usage Ledger
 
-Every chat and embedding attempt, including failed and retried ones, appends one JSON line to `runs/<run_id>/usage.jsonl` (gitignored) with timestamp, agent, purpose, model (deployment), model_returned, paper_id, prompt_tokens, completion_tokens, reasoning_tokens, cached_tokens, latency_ms, attempt and status. `run_id` is the process start time in UTC plus `RC_RUN_LABEL`. `runs/<run_id>/manifest.json` holds `Settings.manifest()`, the embedding deployment, the sha256 of each system prompt and the git commit hash. `python scripts/usage_report.py [runs/<run_id>]` prints the totals. `python scripts/db_clear.py` deletes every node after showing the target host and asking you to type it.
+Every chat and embedding attempt, including failed and retried ones, appends one JSON line to `runs/<run_id>/usage.jsonl` (gitignored) with timestamp, agent, purpose, model (deployment), model_returned, paper_id, prompt_tokens, completion_tokens, reasoning_tokens, cached_tokens, latency_ms, attempt, status and finish_reason (from the first choice; null for embeddings). `run_id` is the process start time in UTC plus `RC_RUN_LABEL`. `runs/<run_id>/manifest.json` holds `Settings.manifest()`, the embedding deployment, the sha256 of each system prompt and the git commit hash. `python scripts/usage_report.py [runs/<run_id>]` prints the totals. `python scripts/db_clear.py` deletes every node after showing the target host and asking you to type it.
 
 ## Settings
 

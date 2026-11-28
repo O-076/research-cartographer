@@ -9,15 +9,21 @@ from src.agents.base_agent import BaseAgent
 
 
 def chat_response(
-    content: str = "{}",
+    content: str | None = "{}",
     model: str = "gpt-5.4-mini-2026-03-17",
     reasoning_tokens: int = 0,
     cached_tokens: int = 0,
+    finish_reason: str = "stop",
 ) -> dict[str, Any]:
     """Return a chat completion body shaped like the Azure OpenAI response."""
     return {
         "model": model,
-        "choices": [{"message": {"role": "assistant", "content": content}}],
+        "choices": [
+            {
+                "message": {"role": "assistant", "content": content},
+                "finish_reason": finish_reason,
+            }
+        ],
         "usage": {
             "prompt_tokens": 120,
             "completion_tokens": 30,

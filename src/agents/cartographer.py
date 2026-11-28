@@ -24,8 +24,10 @@ from src.graph.delta_emitter import DeltaEmitter
 from src.graph.graph_manager import GraphManager
 from src.graph.schema import (
     Claim,
+    Edge,
     Paper,
     PipelineStatus,
+    browser_props,
     claim_to_props,
     edge_to_props,
     paper_to_props,
@@ -238,7 +240,7 @@ class CartographerAgent(BaseAgent):
             
             async for claim, concepts in extractor.run(paper_id, chunks=chunk_dicts):
                 await self._graph.add_claim(claim)
-                await self._delta.emit_node_added(claim_to_props(claim))
+                await self._delta.emit_node_added(browser_props(claim_to_props(claim)))
                 
                 # Emit the CONTAINS edge so the frontend links them
                 await self._delta.emit_edge_added({
@@ -252,7 +254,9 @@ class CartographerAgent(BaseAgent):
                 # Link Concepts
                 for concept in concepts:
                     await self._graph.add_concept(concept)
-                    await self._delta.emit_node_added({"label": "Concept", **concept_to_props(concept)})
+                    await self._delta.emit_node_added(
+                        {"label": "Concept", **browser_props(concept_to_props(concept))}
+                    )
                     
                     await self._graph.link_claim_to_concept(claim.id, concept.id)
                     await self._delta.emit_edge_added({
@@ -302,13 +306,8 @@ class CartographerAgent(BaseAgent):
             comparator = self._get_comparator()
             edge_count = 0
             async for edge in comparator.run(new_claims, existing_claims):
-                is_new = await self._graph.add_edge(edge)
-                if is_new:
-                    await self._delta.emit_edge_added(edge_to_props(edge))
-                else:
-                    await self._graph.update_edge(edge)
-                    await self._delta.emit_edge_updated(edge_to_props(edge))
-                edge_count += 1
+                if await self._write_edge(edge):
+                    edge_count += 1
 
             summary["edges"] = edge_count
             logger.info(
@@ -374,6 +373,21 @@ class CartographerAgent(BaseAgent):
             summary["status"] = PipelineStatus.ERROR.value
 
         return summary
+
+    async def _write_edge(self, edge: Edge) -> bool:
+        """Write one comparator edge and emit its delta.
+
+        Returns False, and emits nothing, when the graph wrote nothing.
+        """
+        is_new = await self._graph.add_edge(edge)
+        if is_new is None:
+            return False
+        if is_new:
+            await self._delta.emit_edge_added(edge_to_props(edge))
+        else:
+            await self._graph.update_edge(edge)
+            await self._delta.emit_edge_updated(edge_to_props(edge))
+        return True
 
     # ------------------------------------------------------------------
     # Status helpers

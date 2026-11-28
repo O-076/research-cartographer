@@ -4,8 +4,9 @@ Usage:
     python scripts/usage_report.py              # latest run under runs/
     python scripts/usage_report.py runs/<run_id>
 
-Prints totals by agent, purpose and model, totals per paper, reasoning tokens
-as a separate column and the prompt cache hit rate. An estimated cost is
+Prints totals by agent, purpose and model, totals per paper, totals per paper
+and purpose (for example compare_pairs and extract_claims calls per paper),
+reasoning tokens as a separate column and the prompt cache hit rate. An estimated cost is
 printed only when RC_PRICE_INPUT_PER_M, RC_PRICE_OUTPUT_PER_M and
 RC_PRICE_EMBED_PER_M are all set (prices in any currency per million tokens).
 Cached prompt tokens are priced at the input rate; no discount is assumed.
@@ -93,14 +94,18 @@ def main() -> None:
 
     by_apm: dict = defaultdict(new)
     by_paper: dict = defaultdict(new)
+    by_paper_purpose: dict = defaultdict(new)
     chat, embed = new(), new()
     for row in rows:
+        paper = row.get("paper_id") or "(none)"
         add(by_apm[(row.get("agent"), row.get("purpose"), row.get("model"))], row)
-        add(by_paper[(row.get("paper_id") or "(none)",)], row)
+        add(by_paper[(paper,)], row)
+        add(by_paper_purpose[(paper, row.get("purpose") or "(none)")], row)
         add(embed if is_embedding_row(row, embed_model) else chat, row)
 
     print_table("Totals by agent, purpose and model", ("agent", "purpose", "model"), by_apm)
     print_table("Totals per paper", ("paper_id",), by_paper)
+    print_table("Totals per paper and purpose", ("paper_id", "purpose"), by_paper_purpose)
 
     rate = chat["cached"] / chat["prompt"] if chat["prompt"] else 0.0
     print(f"\nChat prompt tokens: {chat['prompt']}  cached: {chat['cached']}  cache hit rate: {rate:.1%}")

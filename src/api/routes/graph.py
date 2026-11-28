@@ -273,7 +273,7 @@ async def trace_thread(
     if not path_data:
         raise HTTPException(
             404,
-            f"No path found between {from_id!r} and {to_id!r} within 8 hops",
+            f"No path found between {from_id!r} and {to_id!r} within 6 hops",
         )
 
     narrative = await tracer.trace(

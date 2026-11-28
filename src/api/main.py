@@ -211,7 +211,26 @@ async def root():
 # Logging configuration (basic - can be replaced with structlog later)
 # ---------------------------------------------------------------------------
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s | %(levelname)-8s | %(name)s | %(message)s",
+_STANDARD_LOG_ATTRS = frozenset(
+    vars(logging.LogRecord("", 0, "", 0, "", None, None))
+) | {"message", "asctime", "color_message"}
+
+
+class ExtraFieldsFormatter(logging.Formatter):
+    """Append ``extra={...}`` fields as ``key=value`` after the message."""
+
+    def formatMessage(self, record: logging.LogRecord) -> str:
+        line = super().formatMessage(record)
+        extras = [
+            f"{key}={value}"
+            for key, value in vars(record).items()
+            if key not in _STANDARD_LOG_ATTRS and not key.startswith("_")
+        ]
+        return f"{line} | {' '.join(extras)}" if extras else line
+
+
+_log_handler = logging.StreamHandler()
+_log_handler.setFormatter(
+    ExtraFieldsFormatter("%(asctime)s | %(levelname)-8s | %(name)s | %(message)s")
 )
+logging.basicConfig(level=logging.INFO, handlers=[_log_handler])

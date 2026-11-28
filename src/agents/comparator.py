@@ -194,8 +194,14 @@ class ComparatorAgent(BaseAgent):
                 )
                 return []
 
+            # Keep only pairs sent in this batch; either order is accepted.
+            sent_pairs = {frozenset((new_c.id, old_c.id)) for new_c, old_c, _ in batch}
+            rejected = 0
             results = []
             for item in edges_parsed:
+                if frozenset((item.source_claim_id, item.target_claim_id)) not in sent_pairs:
+                    rejected += 1
+                    continue
                 if item.relationship == "none":
                     continue
                 if item.strength < settings.comparator_min_edge_strength:
@@ -222,6 +228,11 @@ class ComparatorAgent(BaseAgent):
                     },
                 )
                 results.append(edge)
+            if rejected:
+                logger.warning(
+                    "Comparator reply referenced claim pairs not in the batch",
+                    extra={"rejected": rejected, "batch_pairs": len(batch)},
+                )
             return results
 
         import asyncio

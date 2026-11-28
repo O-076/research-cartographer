@@ -244,7 +244,9 @@ class BaseAgent:
         """Send a chat completion request to Azure OpenAI.
 
         ``agent`` and ``purpose`` label the usage ledger row written for each
-        attempt. Returns the raw text content of the first choice.
+        attempt. Returns the raw text content of the first choice. Raises
+        ``LLMResponseError`` when the reply was cut off (finish_reason
+        "length") or its content is None or empty.
         """
         system = system_prompt or self.SYSTEM_PROMPT
         if system_prompt:
@@ -278,7 +280,25 @@ class BaseAgent:
             paper_id=paper_id,
         )
         self._check_reasoning_tokens(data.get("usage") or {})
-        content = data["choices"][0]["message"]["content"]
+        choice = data["choices"][0]
+        finish_reason = choice.get("finish_reason")
+        content = (choice.get("message") or {}).get("content")
+        if finish_reason == "length" or not content or not content.strip():
+            problem = "truncated" if finish_reason == "length" else "empty"
+            logger.warning(
+                "LLM response %s",
+                problem,
+                extra={
+                    "agent": agent,
+                    "purpose": purpose,
+                    "paper_id": paper_id,
+                    "finish_reason": finish_reason,
+                },
+            )
+            raise LLMResponseError(
+                f"LLM response {problem} for {agent}.{purpose} "
+                f"(finish_reason={finish_reason})"
+            )
         logger.debug("LLM raw response", extra={"response_length": len(content)})
         return content
 

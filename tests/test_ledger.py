@@ -41,6 +41,8 @@ def test_chat_call_writes_one_ledger_line():
     assert row["cached_tokens"] == 64
     assert row["attempt"] == 1
     assert row["status"] == "ok"
+    assert row["finish_reason"] == "stop"
+    assert LEDGER_FIELDS.index("finish_reason") == LEDGER_FIELDS.index("status") + 1
     assert isinstance(row["latency_ms"], int)
 
 
@@ -51,6 +53,7 @@ def test_embedding_call_records_embedding_deployment():
     assert row["model"] == "text-embedding-3-large"
     assert row["prompt_tokens"] == 5
     assert row["completion_tokens"] is None
+    assert row["finish_reason"] is None
 
 
 def test_each_retry_attempt_gets_its_own_row(monkeypatch):

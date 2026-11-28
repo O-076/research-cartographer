@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import logging
 import re
 import uuid
 
@@ -92,6 +93,75 @@ def test_comparator_rerun_yields_same_edge_ids():
 def test_comparator_skips_batch_on_unparseable_reply():
     agent = fake(ComparatorAgent)(responses=[chat_response("not json at all")])
     assert asyncio.run(_collect(agent)) == []
+
+
+def _edge_reply(pairs: list[tuple[str, str]]) -> dict:
+    edges = [
+        {
+            "source_claim_id": source,
+            "target_claim_id": target,
+            "relationship": "supports",
+            "strength": 0.9,
+            "reasoning": "fixture",
+        }
+        for source, target in pairs
+    ]
+    return chat_response(json.dumps({"edges": edges}))
+
+
+def _rejection_warnings(caplog) -> list:
+    return [r for r in caplog.records if "not in the batch" in r.getMessage()]
+
+
+def test_comparator_drops_edge_with_invented_claim_id(caplog):
+    def reply(body: dict) -> dict:
+        source, _ = _PAIR.findall(body["messages"][1]["content"])[0]
+        return _edge_reply([(source, "invented-claim-id")])
+
+    agent = fake(ComparatorAgent)(responses=[reply])
+    with caplog.at_level(logging.WARNING, logger="src.agents.comparator"):
+        edges = asyncio.run(_collect(agent))
+
+    assert edges == []
+    warnings = _rejection_warnings(caplog)
+    assert len(warnings) == len(agent.requests) == 1
+    assert warnings[0].rejected == 1
+
+
+def test_comparator_drops_pair_from_another_batch(monkeypatch, caplog):
+    monkeypatch.setenv("RC_COMPARATOR_PAIRS_PER_CALL", "1")
+    get_settings.cache_clear()
+    real_pairs = [(n, e) for n, e, _ in corpus.EXPECTED_PAIRS]
+
+    def reply(body: dict) -> dict:
+        (sent,) = _PAIR.findall(body["messages"][1]["content"])
+        other = real_pairs[(real_pairs.index(sent) + 1) % len(real_pairs)]
+        return _edge_reply([other])
+
+    agent = fake(ComparatorAgent)(responses=[reply])
+    with caplog.at_level(logging.WARNING, logger="src.agents.comparator"):
+        edges = asyncio.run(_collect(agent))
+
+    assert edges == []
+    assert len(agent.requests) == len(real_pairs)
+    warnings = _rejection_warnings(caplog)
+    assert len(warnings) == len(real_pairs)
+    assert all(w.rejected == 1 for w in warnings)
+
+
+def test_comparator_accepts_reversed_pair_and_keeps_model_order(caplog):
+    def reply(body: dict) -> dict:
+        pairs = _PAIR.findall(body["messages"][1]["content"])
+        return _edge_reply([(target, source) for source, target in pairs])
+
+    agent = fake(ComparatorAgent)(responses=[reply])
+    with caplog.at_level(logging.WARNING, logger="src.agents.comparator"):
+        edges = asyncio.run(_collect(agent))
+
+    assert {(e.source_claim_id, e.target_claim_id) for e in edges} == {
+        (e, n) for n, e, _ in corpus.EXPECTED_PAIRS
+    }
+    assert _rejection_warnings(caplog) == []
 
 
 def test_comparator_nothing_to_compare_makes_no_calls():

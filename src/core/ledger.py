@@ -45,6 +45,7 @@ LEDGER_FIELDS: tuple[str, ...] = (
     "latency_ms",
     "attempt",
     "status",
+    "finish_reason",
 )
 
 
@@ -59,12 +60,17 @@ def make_run_id(started: datetime, label: str | None) -> str:
 
 
 def usage_fields(data: dict[str, Any] | None) -> dict[str, Any]:
-    """Extract token counts and the returned model string from a response body."""
+    """Extract token counts, the returned model and finish_reason from a response body.
+
+    ``finish_reason`` comes from the first choice; embedding bodies have none.
+    """
     data = data or {}
     usage = data.get("usage") or {}
     completion_details = usage.get("completion_tokens_details") or {}
     prompt_details = usage.get("prompt_tokens_details") or {}
+    choices = data.get("choices") or [{}]
     return {
+        "finish_reason": (choices[0] or {}).get("finish_reason"),
         "model_returned": data.get("model"),
         "prompt_tokens": usage.get("prompt_tokens"),
         "completion_tokens": usage.get("completion_tokens"),

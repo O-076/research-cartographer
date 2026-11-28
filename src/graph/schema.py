@@ -195,6 +195,15 @@ def claim_to_props(claim: Claim) -> dict:
     }
 
 
+def browser_props(props: dict) -> dict:
+    """Return a copy of a node property map for the browser, without ``embedding``.
+
+    Embeddings stay in Neo4j and on every agent read path; the frontend never
+    reads them, and each one is thousands of floats.
+    """
+    return {key: value for key, value in props.items() if key != "embedding"}
+
+
 def edge_to_props(edge: Edge) -> dict:
     """Convert an Edge to a Neo4j relationship property map."""
     return {
