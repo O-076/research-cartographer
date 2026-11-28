@@ -59,7 +59,7 @@ The codebase includes an Azure AI Foundry IQ integration: an uploader that index
 | Layer | Technology |
 |-------|-----------|
 | Knowledge base | Azure AI Foundry IQ (integration present, inactive) |
-| LLM | Azure OpenAI (gpt-5.4-mini deployment) |
+| LLM | Azure OpenAI (gpt-5.4-mini default, per-role overrides such as gpt-5.4-nano) |
 | Embeddings | Azure OpenAI text-embedding-3-large |
 | Web grounding | OpenAlex API |
 | Graph database | Neo4j AuraDB |

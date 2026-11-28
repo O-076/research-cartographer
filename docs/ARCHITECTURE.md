@@ -77,8 +77,8 @@ The Foundry IQ code path exists but is inactive in the current pipeline. `main.p
 
 All agents inherit from `BaseAgent` (`base_agent.py`), which provides:
 
-- `chat_completion()` - Azure OpenAI chat with retry/backoff, using the deployment in `AZURE_OPENAI_DEPLOYMENT` (currently `gpt-5.4-mini`).
-- `get_embedding()` / `get_embeddings_batch()` - Azure OpenAI embeddings, using the deployment in `AZURE_OPENAI_EMBEDDING_DEPLOYMENT` (currently `text-embedding-3-large`).
+- `chat_completion()` - Azure OpenAI chat with retry/backoff. Each agent declares a `ROLE` (extractor, comparator, verifier, gap, report) and uses the matching `RC_MODEL_<ROLE>` deployment, falling back to `AZURE_OPENAI_DEPLOYMENT` (currently `gpt-5.4-mini`; `gpt-5.4-nano` is also deployed). Requests to gpt-5.x and o-series deployments send `max_completion_tokens` and no temperature, plus `reasoning_effort` only when `RC_REASONING_EFFORT` is set; other models get `max_tokens` and `temperature`. The family is detected from the deployment name.
+- `get_embedding()` / `get_embeddings_batch()` - Azure OpenAI embeddings, using the deployment in `AZURE_OPENAI_EMBEDDING_DEPLOYMENT` (currently `text-embedding-3-large`, 3,072 dimensions). No `dimensions` parameter is sent and no code assumes a vector size. Vectors are stored as the `embedding` property on `Claim` and `Concept` nodes, so vectors from different embedding models must not be mixed in one database: cosine similarity returns 0.0 for vectors of different lengths.
 - `query_foundry_iq()` - Foundry IQ knowledge base query with optional paper_id/section filters.
 - `parse_json_response()` / `parse_json_list()` - strips markdown fences, parses JSON, validates against Pydantic models.
 - `cosine_similarity()` - numpy-free dot-product implementation.

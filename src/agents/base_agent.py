@@ -34,6 +34,18 @@ MAX_RETRIES = 3
 BACKOFF_MIN_SECONDS = 1
 BACKOFF_MAX_SECONDS = 16
 
+# Deployment names in this family take max_completion_tokens and reject
+# temperature: gpt-5.x and the o-series (o1, o3, o4-mini, ...).
+_REASONING_FAMILY = re.compile(r"^(gpt-5|o\d)", re.IGNORECASE)
+
+# Set once a reasoning-token warning has been logged in this process.
+_reasoning_warning_logged = False
+
+
+def is_reasoning_family(deployment: str) -> bool:
+    """Return True for gpt-5.x and o-series deployment names."""
+    return bool(_REASONING_FAMILY.match(deployment.strip()))
+
 
 # ---------------------------------------------------------------------------
 # Custom exceptions
@@ -145,14 +157,7 @@ class BaseAgent:
             {"role": "system", "content": system},
             {"role": "user", "content": user_prompt},
         ]
-
-        body: dict[str, Any] = {
-            "messages": messages,
-            "temperature": temperature,
-            "max_tokens": max_tokens,
-        }
-        if json_mode:
-            body["response_format"] = {"type": "json_object"}
+        body = self._build_chat_body(messages, temperature, max_tokens, json_mode)
 
         url = (
             f"{self._openai_endpoint}/openai/deployments/"
@@ -164,14 +169,72 @@ class BaseAgent:
             "Content-Type": "application/json",
         }
 
-        client = await self._get_client()
-        response = await client.post(url, json=body, headers=headers)
-        response.raise_for_status()
-
-        data = response.json()
+        data = await self._post_chat(url, body, headers)
+        self._check_reasoning_tokens(data.get("usage") or {})
         content = data["choices"][0]["message"]["content"]
         logger.debug("LLM raw response", extra={"response_length": len(content)})
         return content
+
+    def _build_chat_body(
+        self,
+        messages: list[dict[str, str]],
+        temperature: float,
+        max_tokens: int,
+        json_mode: bool,
+    ) -> dict[str, Any]:
+        """Build the request body for the deployment's model family.
+
+        gpt-5.x and o-series models get ``max_completion_tokens`` and no
+        temperature; ``reasoning_effort`` is sent only when configured.
+        Other models keep ``max_tokens`` and ``temperature``.
+        """
+        body: dict[str, Any] = {"messages": messages}
+        if is_reasoning_family(self._openai_deployment):
+            body["max_completion_tokens"] = max_tokens
+            if self._settings.reasoning_effort:
+                body["reasoning_effort"] = self._settings.reasoning_effort
+        else:
+            body["temperature"] = temperature
+            body["max_tokens"] = max_tokens
+        if json_mode:
+            body["response_format"] = {"type": "json_object"}
+        return body
+
+    def _check_reasoning_tokens(self, usage: dict[str, Any]) -> None:
+        """Warn once per run if the model reasons while effort is unset or none."""
+        global _reasoning_warning_logged
+        if _reasoning_warning_logged:
+            return
+        details = usage.get("completion_tokens_details") or {}
+        reasoning_tokens = details.get("reasoning_tokens") or 0
+        effort = self._settings.reasoning_effort
+        if reasoning_tokens > 0 and effort in (None, "", "none"):
+            _reasoning_warning_logged = True
+            logger.warning(
+                "Response reported %d reasoning tokens while RC_REASONING_EFFORT is %s; "
+                "reasoning tokens are billed as output",
+                reasoning_tokens,
+                effort or "unset",
+                extra={"deployment": self._openai_deployment},
+            )
+
+    async def _post_chat(
+        self, url: str, body: dict[str, Any], headers: dict[str, str]
+    ) -> dict[str, Any]:
+        """POST a chat request and return the JSON body. Tests override this."""
+        client = await self._get_client()
+        response = await client.post(url, json=body, headers=headers)
+        response.raise_for_status()
+        return response.json()
+
+    async def _post_embeddings(
+        self, url: str, body: dict[str, Any], headers: dict[str, str]
+    ) -> dict[str, Any]:
+        """POST an embeddings request and return the JSON body. Tests override this."""
+        client = await self._get_client()
+        response = await client.post(url, json=body, headers=headers)
+        response.raise_for_status()
+        return response.json()
 
     # ------------------------------------------------------------------
     # Azure OpenAI - Embeddings
@@ -196,13 +259,10 @@ class BaseAgent:
             "api-key": self._openai_key,
             "Content-Type": "application/json",
         }
+        # No ``dimensions`` parameter: vectors keep the deployment's native size.
         body = {"input": text}
 
-        client = await self._get_client()
-        response = await client.post(url, json=body, headers=headers)
-        response.raise_for_status()
-
-        data = response.json()
+        data = await self._post_embeddings(url, body, headers)
         embedding: list[float] = data["data"][0]["embedding"]
         return embedding
 
