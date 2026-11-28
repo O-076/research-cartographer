@@ -261,6 +261,7 @@ All required (the app fails at startup without them):
 Optional:
 - `AZURE_FOUNDRY_IQ_ENDPOINT`, `AZURE_FOUNDRY_IQ_KEY`, `AZURE_FOUNDRY_IQ_KB_ID`: Foundry IQ, used only when all three are set and `RC_FOUNDRY_ENABLED` is true.
 - `RC_FOUNDRY_ENABLED`: Foundry IQ switch, default true.
+- `OPENALEX_API_KEY`: OpenAlex key for Gap Finder novelty scoring, read from the environment at call time and kept out of `Settings` and `manifest.json`. It is sent as the `api_key` query parameter; the `httpx` and `httpcore` loggers run at WARNING so request URLs are never logged. Unset or empty makes no OpenAlex request, logs one warning per process and uses the LLM fallback. Each finished Gap Finder run logs `novelty_sources openalex=N llm_fallback=N deterministic=N` (per-process totals).
 - `NEO4J_DATABASE`: database name. Unset uses the driver default. New Aura instances use the instance id as the database name.
 - `RC_NEO4J_USE_CERTIFI`: default false. When true and `NEO4J_URI` uses a `+s` scheme, the driver connects with the plain scheme, `encrypted=True` and the certifi CA bundle instead of the OS certificate store. Use it when the OS store cannot verify the Aura certificate. Full verification is kept.
 - `RC_MODEL_EXTRACTOR`, `RC_MODEL_COMPARATOR`, `RC_MODEL_VERIFIER`, `RC_MODEL_GAP`, `RC_MODEL_REPORT`: per-role chat deployments. Each defaults to `AZURE_OPENAI_DEPLOYMENT`.

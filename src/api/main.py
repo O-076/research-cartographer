@@ -234,3 +234,9 @@ _log_handler.setFormatter(
     ExtraFieldsFormatter("%(asctime)s | %(levelname)-8s | %(name)s | %(message)s")
 )
 logging.basicConfig(level=logging.INFO, handlers=[_log_handler])
+
+# httpx logs every request URL at INFO, query string included, and the OpenAlex
+# key travels as a query parameter. The usage ledger already records every
+# Azure call, so these loggers stay at WARNING.
+for _http_logger in ("httpx", "httpcore"):
+    logging.getLogger(_http_logger).setLevel(logging.WARNING)

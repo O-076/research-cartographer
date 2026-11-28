@@ -78,4 +78,6 @@ Hard technical problems in this project and how the code handles them. Values qu
 
 **Problem:** The free Semantic Scholar API rate-limited requests from shared cloud IPs, causing constant `429` errors in the Gap Finder.
 
-**Decision:** the Gap Finder uses the OpenAlex API (`src/agents/gap_finder.py`), which offers a polite pool via a `mailto` parameter. Requests retry on `429` with exponential backoff and fall back to an LLM estimate.
+**Decision:** the Gap Finder uses the OpenAlex API (`src/agents/gap_finder.py`). Requests retry on `429` with exponential backoff and fall back to an LLM estimate.
+
+**Update, February 2026:** since February 13, 2026 OpenAlex requires a free API key. The polite pool is retired and the `mailto` parameter is ignored, and the keyless daily allowance is small enough that a live run hit `429` on most lookups, so scores mixed OpenAlex counts with LLM estimates. The Gap Finder now reads `OPENALEX_API_KEY` from the environment at call time and sends it as the `api_key` query parameter; `mailto` is gone. Without a key it makes no OpenAlex request, warns once per process and uses the LLM fallback. The `httpx` and `httpcore` loggers are set to WARNING in `src/api/main.py` so the key in the request URL never reaches the logs. A `novelty_sources` INFO line at the end of each Gap Finder run shows how many scores came from OpenAlex, the LLM fallback and the deterministic fallback.

@@ -1,15 +1,18 @@
 """Agent 3 - Gap Finder.
 
 Analyse the full claim graph and identify research questions that the
-corpus does not yet answer. Novelty scores are evaluated using the free
-OpenAlex API for real web grounding.
+corpus does not yet answer. Novelty scores are evaluated using the OpenAlex
+API for web grounding when OPENALEX_API_KEY is set, otherwise by the LLM.
 
 Output: ``AsyncGenerator[OpenQuestion, None]``
 """
 
+import asyncio
+import json
 import logging
+import os
+import re
 import uuid
-import urllib.parse
 from collections.abc import AsyncGenerator
 from typing import Any
 
@@ -27,6 +30,37 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 # Claims per call and minimum novelty live in src/core/config.py (Settings.gap_*).
+
+OPENALEX_WORKS_URL = "https://api.openalex.org/works"
+OPENALEX_USER_AGENT = "ResearchCartographer/1.0"
+# Read from the environment at call time and never stored in Settings, so the
+# key cannot reach manifest.json.
+OPENALEX_KEY_ENV = "OPENALEX_API_KEY"
+
+# Per-process count of where each novelty score came from.
+_novelty_sources: dict[str, int] = {"openalex": 0, "llm_fallback": 0, "deterministic": 0}
+# Set once the missing-key warning has been logged in this process.
+_missing_key_warned = False
+
+
+def _openalex_api_key() -> str:
+    """Return the OpenAlex API key from the environment, or an empty string."""
+    return os.environ.get(OPENALEX_KEY_ENV, "").strip()
+
+
+def _redact(text: str, secret: str) -> str:
+    """Replace every occurrence of ``secret`` in ``text``."""
+    return text.replace(secret, "***") if secret else text
+
+
+def novelty_source_counts() -> dict[str, int]:
+    """Return a copy of the per-process novelty source counters."""
+    return dict(_novelty_sources)
+
+
+async def _openalex_sleep(seconds: float) -> None:
+    """Sleep between OpenAlex requests. Tests replace this to run without waiting."""
+    await asyncio.sleep(seconds)
 
 # ---------------------------------------------------------------------------
 # Pydantic models for LLM output parsing
@@ -180,6 +214,12 @@ class GapFinderAgent(BaseAgent):
                 yield question
 
         logger.info("GapFinder finished")
+        logger.info(
+            "novelty_sources openalex=%d llm_fallback=%d deterministic=%d",
+            _novelty_sources["openalex"],
+            _novelty_sources["llm_fallback"],
+            _novelty_sources["deterministic"],
+        )
 
     # ------------------------------------------------------------------
     # Prompt construction
@@ -228,27 +268,59 @@ class GapFinderAgent(BaseAgent):
         import asyncio
         self._lock = asyncio.Lock()
 
+    # Tests set this to an httpx.MockTransport; None uses the network.
+    _openalex_transport: httpx.AsyncBaseTransport | None = None
+
+    def _openalex_client(self) -> httpx.AsyncClient:
+        """Return a new OpenAlex HTTP client."""
+        return httpx.AsyncClient(
+            timeout=10.0,
+            headers={"User-Agent": OPENALEX_USER_AGENT},
+            transport=self._openalex_transport,
+        )
+
     async def _compute_novelty_score(self, question: str) -> tuple[float, str]:
         """Query OpenAlex to determine novelty of the research question.
-        
-        Returns a tuple of (novelty_score, web_evidence).
+
+        Returns a tuple of (novelty_score, web_evidence). Without an
+        ``OPENALEX_API_KEY`` no request is made and the LLM fallback is used.
         """
-        import asyncio
-        import re
+        global _missing_key_warned
+
+        api_key = _openalex_api_key()
+        if not api_key:
+            if not _missing_key_warned:
+                logger.warning(
+                    "%s is not set; novelty scores use the LLM fallback",
+                    OPENALEX_KEY_ENV,
+                )
+                _missing_key_warned = True
+        else:
+            result = await self._query_openalex(question, api_key)
+            if result is not None:
+                _novelty_sources["openalex"] += 1
+                return result
+
+        return await self._fallback_novelty(question)
+
+    async def _query_openalex(
+        self, question: str, api_key: str
+    ) -> tuple[float, str] | None:
+        """Return (novelty, evidence) from OpenAlex, or None when it fails.
+
+        The key travels in httpx ``params``. Nothing here logs the request URL.
+        """
         # OpenAlex crashes with 400 Bad Request if the search string contains punctuation
         clean_query = re.sub(r'[^\w\s]', '', question)
-        query = urllib.parse.quote_plus(clean_query)
-        # Using OpenAlex API instead of Semantic Scholar. OpenAlex provides a "polite pool" with 10 req/s
-        url = f"https://api.openalex.org/works?search={query}&mailto=admin@researchcartographer.local"
-        
+        params = {"search": clean_query, "api_key": api_key}
+
         async with self._lock:
-            await asyncio.sleep(0.1) # 10 req/s polite pool limit
+            await _openalex_sleep(0.1)  # client-side throttle, at most 10 req/s
             for attempt in range(3):
                 try:
-                    headers = {"User-Agent": "ResearchCartographer/1.0 (mailto:admin@researchcartographer.local)"}
-                    async with httpx.AsyncClient(timeout=10.0, headers=headers) as client:
-                        response = await client.get(url)
-                        
+                    async with self._openalex_client() as client:
+                        response = await client.get(OPENALEX_WORKS_URL, params=params)
+
                         if response.status_code == 200:
                             data = response.json()
                             total_papers = data.get("meta", {}).get("count", 0)
@@ -268,19 +340,28 @@ class GapFinderAgent(BaseAgent):
                             if attempt < 2:
                                 backoff = 1.0 * (2 ** attempt)
                                 logger.warning(f"OpenAlex API 429. Retrying in {backoff}s...")
-                                await asyncio.sleep(backoff)
+                                await _openalex_sleep(backoff)
                                 continue
                             logger.warning(f"OpenAlex API rate limited (429) after {attempt + 1} attempts.")
                         else:
                             logger.warning(f"OpenAlex API returned {response.status_code}")
                             break
                 except Exception as exc:
-                    logger.error("Failed to query OpenAlex", extra={"error": str(exc)})
+                    # Exception text can carry the request URL; redact the key.
+                    logger.error(
+                        "Failed to query OpenAlex",
+                        extra={
+                            "error_type": type(exc).__name__,
+                            "error": _redact(str(exc), api_key),
+                        },
+                    )
                     break
-            
-        # Fallback if API fails
+        return None
+
+    async def _fallback_novelty(self, question: str) -> tuple[float, str]:
+        """Estimate novelty with the LLM, or deterministically if that fails."""
         try:
-            logger.info("Using LLM fallback for novelty scoring due to API limits.")
+            logger.info("Using LLM fallback for novelty scoring.")
             system_prompt = "You are a research analyst assessing the novelty of a research question. Provide a novelty score between 0.10 (heavily researched) and 0.95 (entirely novel). Provide a short one-sentence explanation. Respond strictly in JSON: {\"score\": 0.85, \"evidence\": \"Short explanation.\"}."
             
             response_text = await self.chat_completion(
@@ -292,15 +373,16 @@ class GapFinderAgent(BaseAgent):
                 purpose="novelty_fallback",
             )
             
-            import json
             result = json.loads(response_text)
             novelty = round(min(max(float(result.get("score", 0.75)), 0.0), 0.95), 2)
             evidence = f"OpenAlex API unavailable. AI estimated novelty: {result.get('evidence', 'No explanation provided.')}"
+            _novelty_sources["llm_fallback"] += 1
             return novelty, evidence
-            
+
         except Exception as e:
             logger.error(f"LLM fallback failed: {e}")
             bucket = sum(ord(char) for char in question) % 61
             novelty = round(0.3 + bucket / 100, 2)
             evidence = f"Web search failed. Deterministic fallback score: {novelty:.2f}."
+            _novelty_sources["deterministic"] += 1
             return novelty, evidence

@@ -22,7 +22,7 @@ FAKE_ENV = {
 def clean_env(monkeypatch, tmp_path):
     """Replace every RC_ and service variable with fake values."""
     for key in list(os.environ):
-        if key.startswith("RC_") or key in FAKE_ENV or key == "NEO4J_DATABASE":
+        if key.startswith("RC_") or key in FAKE_ENV or key in ("NEO4J_DATABASE", "OPENALEX_API_KEY"):
             monkeypatch.delenv(key, raising=False)
     for key, value in FAKE_ENV.items():
         monkeypatch.setenv(key, value)
