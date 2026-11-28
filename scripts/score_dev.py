@@ -2,6 +2,7 @@
 
 Usage:
     python scripts/score_dev.py edges [--set eval/dev/edges_dev_v1.json] [--max-usd 1.00]
+                                      [--kind-filter]
     python scripts/score_dev.py claims [--set eval/dev/claims_dev_v1.json] [--max-usd 1.00]
 
 Feeds every pair of the set through the real Comparator code path
@@ -14,6 +15,13 @@ Writes ``runs/<run_id>/dev_edges.csv`` (with the stage each pair was dropped
 at), ``dev_edges_summary.json``, ``dev_edges_trace.jsonl`` (every stage per
 pair) and ``rejected_rows.jsonl`` (reply rows that match no pair, and repeat
 rows for a pair, exactly as returned).
+
+``edges --kind-filter`` also classifies every distinct claim of the pairs
+with the real claim kind classifier and reports the metrics twice: on all
+pairs, and on only the pairs whose two claims both have a kind in
+``compare_kinds``. The Comparator still runs on every pair exactly as without
+the flag, so its calls are served from the cache. Writes
+``dev_edges_kinds.csv``.
 
 ``claims`` classifies every claim of the claim set (except gold_kind
 not_supported) through ``ClaimClassifierAgent.classify`` and prints the 4 by
@@ -338,22 +346,25 @@ def _fmt(value: float | None) -> str:
     return "n/a" if value is None else f"{value:.3f}"
 
 
-def report(
-    metrics: dict[str, Any],
-    usage: dict[str, Any],
-    rows: list[dict[str, Any]],
-    drops: dict[str, int] | None = None,
-) -> str:
+def metric_lines(metrics: dict[str, Any]) -> list[str]:
     m = metrics
-    lines = [
+    return [
         f"false edges: {m['false_edges']} of {m['gold_none']} gold NONE pairs",
         f"real relations kept: {m['real_relations_kept']} of {m['gold_real']}; "
         f"gold direction matched: {m['real_kept_direction_correct']} of "
         f"{m['real_kept_with_gold_direction']} kept pairs with a gold direction",
         f"precision among kept pairs: {_fmt(m['precision_kept'])} ({m['kept']} kept)",
         f"{WEIGHTED_LABEL}: {_fmt(m['weighted_precision_kept'])}",
-        dev_common.format_totals(usage),
     ]
+
+
+def report(
+    metrics: dict[str, Any],
+    usage: dict[str, Any],
+    rows: list[dict[str, Any]],
+    drops: dict[str, int] | None = None,
+) -> str:
+    lines = [*metric_lines(metrics), dev_common.format_totals(usage)]
     if drops is not None:
         lines.append("dropped_at: " + "  ".join(f"{k} {v}" for k, v in drops.items()))
     lines += [
@@ -364,16 +375,90 @@ def report(
     return "\n".join(lines)
 
 
-async def run_edges(set_path: Path, agent, ledger, out_dir: Path) -> dict[str, Any]:
-    """Predict, score, write the CSV and summary JSON, return the summary."""
+def _claim_key(item: dict[str, Any], side: str) -> str:
+    """Identity of a dev claim: its id in the set, else the pair side."""
+    return item[f"claim_{side}"].get("id") or f"{item['item']}:{side}"
+
+
+def distinct_claims(items: list[dict[str, Any]]) -> tuple[list[Claim], dict[str, str]]:
+    """Return each distinct claim of the pairs once (id = claim key) and paper titles."""
+    pairs, titles = build_pairs(items)
+    claims: dict[str, Claim] = {}
+    for item, pair in zip(items, pairs):
+        for side, claim in zip(("a", "b"), pair):
+            key = _claim_key(item, side)
+            claims.setdefault(key, Claim(
+                id=key, paper_id=claim.paper_id, text=claim.text,
+                type=claim.type, section=claim.section,
+            ))
+    return list(claims.values()), titles
+
+
+def kind_filter_split(
+    items: list[dict[str, Any]], kinds: dict[str, str], compare_kinds: frozenset[str]
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Return (pairs whose two claims both have a compared kind, the other pairs)."""
+    kept, removed = [], []
+    for item in items:
+        both = all(kinds[_claim_key(item, side)] in compare_kinds for side in ("a", "b"))
+        (kept if both else removed).append(item)
+    return kept, removed
+
+
+def kind_filter_report(summary: dict[str, Any]) -> str:
+    k = summary
+    return "\n".join([
+        "",
+        f"kind filter (compare_kinds {','.join(k['compare_kinds'])}), "
+        f"{k['distinct_claims']} distinct claims classified: {k['claim_kinds']}",
+        f"pairs removed by the kind filter: {k['pairs_removed']} of {k['pairs']}; "
+        f"gold NONE among them: {k['removed_gold_none']}",
+        f"metrics on the {k['pairs'] - k['pairs_removed']} pairs that pass the filter:",
+        *(f"  {line}" for line in metric_lines(k["metrics"])),
+    ])
+
+
+async def run_edges(
+    set_path: Path, agent, ledger, out_dir: Path, classifier=None
+) -> dict[str, Any]:
+    """Predict, score, write the CSV and summary JSON, return the summary.
+
+    With ``classifier``, also classify the distinct claims and score the
+    pairs that pass the kind filter (see ``kind_filter_split``).
+    """
     data = load_set(set_path)
     items = data["pairs"]
     events: list[dict[str, Any]] = []
     predictions = await predict(agent, items, events)
     records, rejected_rows = fold_trace(items, events)
     drops = dropped_counts(records)
-    metrics = score(items, predictions, stratum_weights(data["sampling"]))
+    weights = stratum_weights(data["sampling"])
+    metrics = score(items, predictions, weights)
     rows = table(items, predictions, records)
+    kind_summary: dict[str, Any] | None = None
+    if classifier is not None:
+        claims, titles = distinct_claims(items)
+        kinds = {c.id: c.kind for c in await classifier.classify(claims, titles)}
+        compare_kinds = get_settings().compare_kind_set()
+        kept, removed = kind_filter_split(items, kinds, compare_kinds)
+        kind_summary = {
+            "compare_kinds": sorted(compare_kinds),
+            "distinct_claims": len(claims),
+            "claim_kinds": dict(sorted(Counter(kinds.values()).items())),
+            "pairs": len(items),
+            "pairs_removed": len(removed),
+            "removed_gold_none": sum(1 for i in removed if _is_gold_none(i)),
+            "metrics": score(kept, predictions, weights),
+            "classifier": dict(classifier.last_stats),
+        }
+        out_dir.mkdir(parents=True, exist_ok=True)
+        with (out_dir / "dev_edges_kinds.csv").open("w", encoding="utf-8", newline="") as handle:
+            writer = csv.writer(handle)
+            writer.writerow(("item", "kind_a", "kind_b", "compared"))
+            kept_items = {i["item"] for i in kept}
+            for i in items:
+                writer.writerow((i["item"], kinds[_claim_key(i, "a")], kinds[_claim_key(i, "b")],
+                                 i["item"] in kept_items))
     usage = dev_common.totals(dev_common.ledger_rows(ledger))
 
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -394,10 +479,14 @@ async def run_edges(set_path: Path, agent, ledger, out_dir: Path) -> dict[str, A
         "dropped_at": drops,
         "rejected_rows": len(rejected_rows),
     }
+    if kind_summary is not None:
+        summary["kind_filter"] = kind_summary
     (out_dir / "dev_edges_summary.json").write_text(
         json.dumps(summary, indent=2) + "\n", encoding="utf-8"
     )
     print(report(metrics, usage, rows, drops))
+    if kind_summary is not None:
+        print(kind_filter_report(kind_summary))
     return summary
 
 
@@ -534,6 +623,10 @@ def main() -> int:
     edges = sub.add_parser("edges", help="score the Comparator on a dev edge set")
     edges.add_argument("--set", type=Path, default=DEFAULT_SET)
     edges.add_argument("--max-usd", type=float, default=1.00)
+    edges.add_argument(
+        "--kind-filter", action="store_true",
+        help="also score only the pairs whose two claims have a kind in compare_kinds",
+    )
     claims = sub.add_parser("claims", help="score the claim kind classifier on a dev claim set")
     claims.add_argument("--set", type=Path, default=DEFAULT_CLAIMS_SET)
     claims.add_argument("--max-usd", type=float, default=1.00)
@@ -546,16 +639,24 @@ def main() -> int:
     from src.core.ledger import get_ledger
 
     ledger = get_ledger()
+    classifier = None
     if args.command == "claims":
-        agent, run, written = ClaimClassifierAgent(), run_claims, "dev_claims"
+        agent, written = ClaimClassifierAgent(), "dev_claims"
     else:
-        agent, run, written = ComparatorAgent(), run_edges, "dev_edges"
+        agent, written = ComparatorAgent(), "dev_edges"
+        if args.kind_filter:
+            classifier = ClaimClassifierAgent()
 
     async def go() -> None:
         try:
-            await run(args.set, agent, ledger, ledger.run_dir)
+            if args.command == "claims":
+                await run_claims(args.set, agent, ledger, ledger.run_dir)
+            else:
+                await run_edges(args.set, agent, ledger, ledger.run_dir, classifier)
         finally:
             await agent.close()
+            if classifier is not None:
+                await classifier.close()
 
     try:
         asyncio.run(go())

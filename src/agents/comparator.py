@@ -704,6 +704,18 @@ class ComparatorAgent(BaseAgent):
         pairs.sort(key=_pair_order)
         return pairs
 
+    def select_candidates(
+        self,
+        new_claims: list[Claim],
+        existing_claims: list[Claim],
+        claim_filter: Callable[[Claim], bool] | None = None,
+    ) -> list[list[Pair]]:
+        """Return the batches ``run`` would send, without calling the model.
+
+        Used by ``scripts/dev_extract.py --project`` to plan Comparator calls.
+        """
+        return self._select_candidates(new_claims, existing_claims, claim_filter)
+
     def _select_candidates(
         self,
         new_claims: list[Claim],

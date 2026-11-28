@@ -84,6 +84,41 @@ def totals_by_paper(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     return {paper: totals(group) for paper, group in grouped.items()}
 
 
+COMPARE_PURPOSE = "compare_pairs"
+MIN_COST_ROWS = 5
+
+
+def compare_cost_basis(runs_dir: Path, min_rows: int = MIN_COST_ROWS) -> dict[str, Any] | None:
+    """Mean cost of one Comparator call, from the newest ledger with enough rows.
+
+    Looks at ``runs/<run_id>/usage.jsonl`` from the newest run id down and
+    takes the first ledger with at least ``min_rows`` rows of purpose
+    compare_pairs whose status is not cache_hit and whose cost_usd is set.
+    Returns the ledger path, the row count and the mean, or None.
+    """
+    if not runs_dir.is_dir():
+        return None
+    for run_dir in sorted((p for p in runs_dir.iterdir() if p.is_dir()), reverse=True):
+        usage = run_dir / "usage.jsonl"
+        if not usage.is_file():
+            continue
+        costs: list[float] = []
+        with usage.open(encoding="utf-8") as handle:
+            for line in handle:
+                if not line.strip():
+                    continue
+                row = json.loads(line)
+                if (
+                    row.get("purpose") == COMPARE_PURPOSE
+                    and row.get("status") != CACHE_HIT
+                    and row.get("cost_usd") is not None
+                ):
+                    costs.append(float(row["cost_usd"]))
+        if len(costs) >= min_rows:
+            return {"ledger": str(usage), "rows": len(costs), "mean_usd": sum(costs) / len(costs)}
+    return None
+
+
 def format_totals(t: dict[str, Any]) -> str:
     return (
         f"calls {t['calls']}  cache hits {t['cache_hits']}  failed {t['failed']}  "

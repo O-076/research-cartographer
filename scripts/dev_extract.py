@@ -1,7 +1,7 @@
 """Run the PDF parser and the Extractor only, for claim development.
 
 Usage:
-    python scripts/dev_extract.py --pdf PATH [--pdf PATH ...] [--max-usd 1.00]
+    python scripts/dev_extract.py --pdf PATH [--pdf PATH ...] [--max-usd 1.00] [--project]
 
 Makes live Azure OpenAI calls when run (extraction and embeddings); the
 response cache is on, so a rerun with unchanged prompts costs nothing. The
@@ -11,6 +11,17 @@ so cache keys stay stable across runs. Never touches Neo4j.
 Writes ``runs/<run_id>/claims_dev.jsonl`` and prints per paper: chunks,
 claims, claims per section, verified quote share, truncation retries and
 splits, calls and cost.
+
+``--project`` then runs the claim kind classifier, concept merging and
+Comparator candidate selection with the real settings across the given
+papers in upload order (each paper against the papers before it), without
+calling the Comparator. It prints per paper the claims, claims per kind,
+claims kept for comparison, candidate pairs, planned Comparator calls and
+the concept merges, then a projected Comparator cost: planned calls times
+the mean cost of compare_pairs rows not served from the cache, from the
+newest ledger under runs/ with at least 5 such rows. Writes
+``projection_dev.json``. The classifier gets each PDF's file name as the
+paper title, since this script does not extract paper metadata.
 """
 
 from __future__ import annotations
@@ -30,10 +41,17 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from scripts import dev_common  # noqa: E402
 from src.agents.base_agent import BudgetExceededError  # noqa: E402
+from src.agents.claim_classifier import kind_filter  # noqa: E402
 from src.agents.extractor import chunks_to_dicts  # noqa: E402
+from src.core.config import CLAIM_KINDS, get_settings  # noqa: E402
 from src.core.log_format import configure_logging  # noqa: E402
-from src.graph.schema import Claim  # noqa: E402
+from src.graph.concept_merge import MergeGroup, merge_concepts  # noqa: E402
+from src.graph.schema import Claim, Concept  # noqa: E402
 from src.ingestion.pdf_parser import parse_pdf  # noqa: E402
+
+# Contradiction-check allowance as a share of the projected Comparator cost.
+CHECK_ALLOWANCE_SHARE = 0.10
+Item = tuple[Claim, list[Concept]]
 
 
 def paper_id_for(pdf_bytes: bytes) -> str:
@@ -78,25 +96,152 @@ def paper_summary(
     )
 
 
+async def extract_paper_items(
+    agent, pdf: Path
+) -> tuple[str, int, list[Item], dict[str, int]]:
+    """Return (paper id, chunk count, (claim, concepts) items, truncation stats)."""
+    pdf_bytes = pdf.read_bytes()
+    paper_id = paper_id_for(pdf_bytes)
+    chunks = await parse_pdf(pdf_bytes, paper_id)
+    items = [item async for item in agent.run(paper_id, chunks=chunks_to_dicts(chunks))]
+    return paper_id, len(chunks), items, dict(agent.last_stats)
+
+
 async def extract_paper(
     agent, pdf: Path
 ) -> tuple[str, int, list[Claim], dict[str, int]]:
     """Return (paper id, chunk count, claims, the Extractor's truncation stats)."""
-    pdf_bytes = pdf.read_bytes()
-    paper_id = paper_id_for(pdf_bytes)
-    chunks = await parse_pdf(pdf_bytes, paper_id)
-    claims = [c async for c, _ in agent.run(paper_id, chunks=chunks_to_dicts(chunks))]
-    return paper_id, len(chunks), claims, dict(agent.last_stats)
+    paper_id, chunk_count, items, stats = await extract_paper_items(agent, pdf)
+    return paper_id, chunk_count, [claim for claim, _ in items], stats
+
+
+# ---------------------------------------------------------------------------
+# --project: kinds, concept merges, candidate selection and projected cost
+# ---------------------------------------------------------------------------
+
+
+async def project_papers(
+    papers: list[tuple[str, str, list[Item]]], classifier, comparator
+) -> list[dict[str, Any]]:
+    """Plan the pipeline for (name, paper id, items) papers in upload order.
+
+    Each paper's claims are classified, its concepts merged with the real
+    ``concept_merge_threshold``, and its claims compared (selection only)
+    against the classified claims of the papers before it with the kind
+    filter, as the Cartographer would. Merged concepts join the earlier
+    papers' concepts by id, as Neo4j MERGE would.
+    """
+    settings = get_settings()
+    keep = kind_filter(settings)
+    titles = {paper_id: name for name, paper_id, _ in papers}
+    earlier: list[Claim] = []
+    graph_ids: set[str] = set()
+    planned: list[dict[str, Any]] = []
+    for name, paper_id, items in papers:
+        claims = await classifier.classify([c for c, _ in items], titles)
+        merge = merge_concepts(
+            [(claim, concepts) for claim, (_, concepts) in zip(claims, items)],
+            settings.concept_merge_threshold,
+        )
+        ids = {group.concept.id for group in merge.groups}
+        shared = sorted(ids & graph_ids)
+        graph_ids |= ids
+        batches = comparator.select_candidates(claims, earlier, keep) if earlier else []
+        kinds = Counter(c.kind for c in claims)
+        planned.append({
+            "pdf": name,
+            "paper_id": paper_id,
+            "claims": len(claims),
+            "kinds": {kind: kinds.get(kind, 0) for kind in CLAIM_KINDS},
+            "kept_for_comparison": sum(1 for c in claims if keep(c)),
+            "candidate_pairs": sum(len(batch) for batch in batches),
+            "calls_planned": len(batches),
+            "concepts_before": merge.concepts_before,
+            "concepts_after": merge.concepts_after,
+            "graph_concepts": len(graph_ids),
+            "shared_concept_ids": shared,
+            "merged_groups": merge.merged_groups,
+        })
+        earlier.extend(claims)
+    return planned
+
+
+def group_lines(group: MergeGroup) -> list[str]:
+    """One merged group: members with counts, then the cosine of each member pair."""
+    from src.agents.base_agent import BaseAgent
+
+    members = "  ".join(f"{name} ({count})" for name, count, _ in group.members)
+    lines = [f"    {group.concept.name} <- {members}"]
+    for i, (name_a, _, vec_a) in enumerate(group.members):
+        for name_b, _, vec_b in group.members[i + 1 :]:
+            cosine = (
+                f"{BaseAgent.cosine_similarity(vec_a, vec_b):.3f}" if vec_a and vec_b else "n/a"
+            )
+            lines.append(f"      cos({name_a}, {name_b}) = {cosine}")
+    return lines
+
+
+def projection_report(planned: list[dict[str, Any]]) -> str:
+    lines = ["Projection (no Comparator calls made):"]
+    for p in planned:
+        kinds = ", ".join(f"{k} {n}" for k, n in p["kinds"].items())
+        lines += [
+            f"{p['pdf']}: claims {p['claims']}  kinds: {kinds}",
+            f"  kept for comparison {p['kept_for_comparison']}  candidate pairs "
+            f"{p['candidate_pairs']}  Comparator calls planned {p['calls_planned']}",
+            f"  concepts before merge {p['concepts_before']}  after {p['concepts_after']}  "
+            f"graph concepts after this paper {p['graph_concepts']}  shared with earlier "
+            f"papers {len(p['shared_concept_ids'])}",
+        ]
+        if p["shared_concept_ids"]:
+            lines.append(f"    shared ids: {', '.join(p['shared_concept_ids'])}")
+        for group in p["merged_groups"]:
+            lines += group_lines(group)
+    return "\n".join(lines)
+
+
+def project_cost(calls: int, basis: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Projected Comparator cost plus the contradiction-check allowance."""
+    if basis is None:
+        return None
+    comparator = calls * basis["mean_usd"]
+    checks = comparator * CHECK_ALLOWANCE_SHARE
+    return {"calls": calls, "comparator_usd": comparator, "check_allowance_usd": checks,
+            "total_usd": comparator + checks}
+
+
+def cost_report(calls: int, basis: dict[str, Any] | None) -> str:
+    cost = project_cost(calls, basis)
+    if cost is None:
+        return (
+            f"Projected Comparator cost: no ledger under runs/ has at least "
+            f"{dev_common.MIN_COST_ROWS} compare_pairs rows not served from the cache; "
+            f"{calls} calls planned, no projection."
+        )
+    return "\n".join([
+        f"Projected Comparator cost basis: {basis['ledger']}, {basis['rows']} compare_pairs "
+        f"rows not served from the cache, mean USD {basis['mean_usd']:.6f} per call",
+        f"  Comparator: {calls} planned calls x mean = USD {cost['comparator_usd']:.4f}",
+        f"  contradiction checks: USD {cost['check_allowance_usd']:.4f} "
+        f"(assumption: {CHECK_ALLOWANCE_SHARE:.0%} of the projected Comparator cost)",
+        f"  total: USD {cost['total_usd']:.4f}",
+    ])
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--pdf", type=Path, action="append", required=True)
     parser.add_argument("--max-usd", type=float, default=1.00)
+    parser.add_argument(
+        "--project", action="store_true",
+        help="classify, merge concepts and plan Comparator calls; print a projected cost",
+    )
     args = parser.parse_args()
     configure_logging()
 
     dev_common.prepare_env(args.max_usd, "dev-extract")
+    from src.agents.claim_classifier import ClaimClassifierAgent
+    from src.agents.comparator import ComparatorAgent
     from src.agents.extractor import ExtractorAgent
     from src.core.ledger import get_ledger
 
@@ -105,16 +250,27 @@ def main() -> int:
     ledger.run_dir.mkdir(parents=True, exist_ok=True)
     out_path = ledger.run_dir / "claims_dev.jsonl"
     done: list[tuple[Path, str, int, list[Claim], dict[str, int]]] = []
+    extracted: list[tuple[str, str, list[Item]]] = []
+    planned: list[dict[str, Any]] = []
     status = 0
 
     async def go() -> None:
         try:
             with out_path.open("w", encoding="utf-8") as out:
                 for pdf in args.pdf:
-                    paper_id, chunk_count, claims, stats = await extract_paper(agent, pdf)
+                    paper_id, chunk_count, items, stats = await extract_paper_items(agent, pdf)
+                    claims = [claim for claim, _ in items]
                     for claim in claims:
                         out.write(json.dumps(claim_row(pdf, claim)) + "\n")
                     done.append((pdf, paper_id, chunk_count, claims, stats))
+                    extracted.append((pdf.name, paper_id, items))
+            if args.project:
+                classifier, comparator = ClaimClassifierAgent(), ComparatorAgent()
+                try:
+                    planned.extend(await project_papers(extracted, classifier, comparator))
+                finally:
+                    await classifier.close()
+                    await comparator.close()
         finally:
             await agent.close()
 
@@ -130,6 +286,19 @@ def main() -> int:
         print(paper_summary(pdf, chunk_count, claims, usage, stats))
     print(f"Run total: {dev_common.format_totals(dev_common.totals(dev_common.ledger_rows(ledger)))}")
     print(f"Wrote {out_path}")
+    if planned:
+        calls = sum(p["calls_planned"] for p in planned)
+        basis = dev_common.compare_cost_basis(ledger.run_dir.parent)
+        print()
+        print(projection_report(planned))
+        print(cost_report(calls, basis))
+        projection_path = ledger.run_dir / "projection_dev.json"
+        rows = [{k: v for k, v in p.items() if k != "merged_groups"} for p in planned]
+        projection_path.write_text(json.dumps({
+            "papers": rows, "basis": basis, "cost": project_cost(calls, basis),
+            "check_allowance": f"assumption: {CHECK_ALLOWANCE_SHARE:.0%} of the Comparator cost",
+        }, indent=2) + "\n", encoding="utf-8")
+        print(f"Wrote {projection_path}")
     return status
 
 

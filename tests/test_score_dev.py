@@ -265,3 +265,51 @@ def test_trace_leaves_request_bodies_unchanged(tmp_path):
     asyncio.run(untraced())
     dump = lambda agent: sorted(json.dumps(r["body"]) for r in agent.requests)  # noqa: E731
     assert dump(traced) == dump(plain)
+
+
+# ---------------------------------------------------------------------------
+# edges --kind-filter
+# ---------------------------------------------------------------------------
+
+_KIND_CLAIM = re.compile(r"Claim (\d+)\nPaper: <title>.*?</title>\nQuote: <quote>(.*?)</quote>")
+# Invented kinds: S2's claim A is trivia, C1's claim B is background.
+KINDS = {"Kappa uses 12 layers.": "trivia", "Loss Q helps Lambda on set S.": "background"}
+
+
+def _kind_llm(body: dict) -> dict:
+    rows = [[int(n), KINDS.get(text, "finding")]
+            for n, text in _KIND_CLAIM.findall(body["messages"][1]["content"])]
+    return chat_response(json.dumps({"k": rows}))
+
+
+def test_kind_filter_scores_all_pairs_and_the_filtered_subset(tmp_path, capsys):
+    from src.agents.claim_classifier import ClaimClassifierAgent
+
+    plain = fake(ComparatorAgent)(responses=[_fake_llm])
+    asyncio.run(score_dev.run_edges(_set_file(tmp_path), plain, get_ledger(), tmp_path / "a"))
+    capsys.readouterr()
+
+    agent = fake(ComparatorAgent)(responses=[_fake_llm])
+    classifier = fake(ClaimClassifierAgent)(responses=[_kind_llm])
+    summary = asyncio.run(score_dev.run_edges(
+        _set_file(tmp_path), agent, get_ledger(), tmp_path / "b", classifier
+    ))
+
+    # The Comparator sees exactly the same requests as without the flag.
+    dump = lambda a: sorted(json.dumps(r["body"]) for r in a.requests)  # noqa: E731
+    assert dump(agent) == dump(plain)
+    assert summary["metrics"]["pairs"] == 6
+    k = summary["kind_filter"]
+    assert k["distinct_claims"] == 12
+    assert (k["pairs_removed"], k["removed_gold_none"]) == (2, 2)
+    assert k["metrics"]["pairs"] == 4
+    # S1 (false edge) and C2 (dropped by the check) remain among the gold NONE / real pairs.
+    assert (k["metrics"]["false_edges"], k["metrics"]["gold_none"]) == (1, 1)
+    out = capsys.readouterr().out
+    assert "pairs removed by the kind filter: 2 of 6; gold NONE among them: 2" in out
+    assert "metrics on the 4 pairs that pass the filter:" in out
+    with (tmp_path / "b" / "dev_edges_kinds.csv").open(encoding="utf-8") as handle:
+        rows = {r["item"]: r for r in csv.DictReader(handle)}
+    assert rows["S2"]["kind_a"] == "trivia" and rows["S2"]["compared"] == "False"
+    sent = classifier.requests[0]["body"]["messages"][1]["content"]
+    assert "x-S1-a" not in sent
