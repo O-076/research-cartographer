@@ -39,12 +39,20 @@ src/core/        config.py (frozen Settings: thresholds, limits, API versions, d
                  prices.py (reads config/prices.json), llm_cache.py (RC_LLM_CACHE)
 config/          prices.json (USD per 1M tokens per deployment; public prices)
 src/frontend/    index.html, graph.js (single IIFE), styles.css
-docs/            ARCHITECTURE, DECISIONS, CONVENTIONS, ROADMAP
+docs/            ARCHITECTURE, DECISIONS, CONVENTIONS, ROADMAP, EVALUATION
 scripts/         usage_report.py (summarizes runs/<run_id>/usage.jsonl),
                  db_clear.py (deletes all nodes after host confirmation),
                  score_dev.py (scores the Comparator on eval/dev edges; live calls),
                  dev_extract.py (parser plus Extractor on PDFs; live calls),
-                 dev_common.py (shared setup for the two dev scripts)
+                 dev_common.py (shared setup for the two dev scripts),
+                 run_gaps.py (Gap Finder over the whole graph; live calls),
+                 export_run.py (run export from Neo4j and the run folder; read only),
+                 sample_eval.py (blinded samples and key files for judges),
+                 replay_pairs.py (pairs through the Comparator under current env; live calls),
+                 score_eval.py (scores judged labels into a markdown report),
+                 dev_keys.py (blinded edges and keys for a dev set baseline)
+src/eval/        evaluation kit helpers: files, export, sampling, labels, stats
+                 (see docs/EVALUATION.md)
 eval/dev/        development sets; read structure only, never copy into prompts or tests
 tests/           pytest suite, no network (fake client via _post_chat/_post_embeddings)
 scratch/         local-only debug scripts (gitignored)
@@ -78,4 +86,5 @@ scratch/         local-only debug scripts (gitignored)
 - `docs/DECISIONS.md`: hard problems and how the code handles them
 - `docs/CONVENTIONS.md`: code style, naming, async and logging rules
 - `docs/ROADMAP.md`: shipped features, known gaps, backlog
+- `docs/EVALUATION.md`: evaluation kit files, label sets, formulas and command sequence
 - `SECURITY.md`: secret handling and incident steps
