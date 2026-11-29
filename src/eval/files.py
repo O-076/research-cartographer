@@ -49,6 +49,71 @@ QUESTION_COLUMNS: tuple[str, ...] = (
 
 LIST_SEPARATOR = ";"
 
+# Blinded files written by sample_eval.py (and dev_keys.py for edges), their
+# item prefixes and the key file written next to each one.
+CLAIMS_SAMPLE = "claims_sample.csv"
+EDGES_SAMPLE = "edges_sample.csv"
+REJECTED_SAMPLE = "rejected_sample.csv"
+CUT_SAMPLE = "cut_sample.csv"
+DROPPED_SAMPLE = "contradictions_dropped.csv"
+SAMPLE_PREFIX: dict[str, str] = {
+    CLAIMS_SAMPLE: "C",
+    EDGES_SAMPLE: "E",
+    REJECTED_SAMPLE: "R",
+    CUT_SAMPLE: "K",
+    DROPPED_SAMPLE: "D",
+}
+KEY_PREFIX = "key_"
+SAMPLE_MANIFEST = "sample_manifest.json"
+
+CLAIM_SAMPLE_COLUMNS: tuple[str, ...] = ("item", "paper", "claim", "quote", "quote_verified")
+EDGE_SAMPLE_COLUMNS: tuple[str, ...] = ("item", "system_type", "claim_a", "claim_b", "papers_a_to_b")
+PAIR_SAMPLE_COLUMNS: tuple[str, ...] = ("item", "claim_a", "claim_b", "papers")
+CLAIM_KEY_COLUMNS: tuple[str, ...] = (
+    "item", "claim_id", "paper_id", "paper", "system_outcome", "quote_verified", "section",
+    "stratum", "stratum_population", "stratum_sample",
+)
+PAIR_KEY_COLUMNS: tuple[str, ...] = (
+    "item", "edge_id", "claim_a_id", "claim_b_id", "system_outcome", "strength", "cosine",
+    "band", "stratum", "stratum_population", "stratum_sample",
+)
+SAMPLE_COLUMNS: dict[str, tuple[str, ...]] = {
+    CLAIMS_SAMPLE: CLAIM_SAMPLE_COLUMNS,
+    EDGES_SAMPLE: EDGE_SAMPLE_COLUMNS,
+    REJECTED_SAMPLE: PAIR_SAMPLE_COLUMNS,
+    CUT_SAMPLE: PAIR_SAMPLE_COLUMNS,
+    DROPPED_SAMPLE: PAIR_SAMPLE_COLUMNS,
+}
+DIRECTED_PAPERS = "{a} -> {b}"
+PAIR_PAPERS = "{a} | {b}"
+
+
+def key_name(sample_name: str) -> str:
+    """Name of the key file for a blinded sample file."""
+    return KEY_PREFIX + sample_name
+
+
+def key_columns(sample_name: str) -> tuple[str, ...]:
+    """Columns of the key file for a blinded sample file."""
+    return CLAIM_KEY_COLUMNS if sample_name == CLAIMS_SAMPLE else PAIR_KEY_COLUMNS
+
+
+def item_ids(prefix: str, count: int) -> list[str]:
+    """Return ``count`` item ids: C01, C02, ... (three digits from 100 items on)."""
+    width = max(2, len(str(count)))
+    return [f"{prefix}{number:0{width}d}" for number in range(1, count + 1)]
+
+
+def write_sample(
+    out_dir: Path,
+    sample_name: str,
+    blinded: Iterable[Mapping[str, Any]],
+    keys: Iterable[Mapping[str, Any]],
+) -> None:
+    """Write a blinded sample file and its key file."""
+    write_csv(out_dir / sample_name, SAMPLE_COLUMNS[sample_name], blinded)
+    write_csv(out_dir / key_name(sample_name), key_columns(sample_name), keys)
+
 
 def read_jsonl(path: Path) -> list[dict[str, Any]]:
     """Return every non-blank line of a JSONL file as a dict; [] when the file is missing."""
