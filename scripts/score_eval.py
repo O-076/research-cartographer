@@ -78,8 +78,9 @@ METHOD = [
     "```",
     "",
     "A share over strata h (population N_h, n_h judged, x_h counted, p_h = x_h/n_h, "
-    "Wilson interval [L_h, U_h]) is combined by the stratified normal approximation, "
-    "each side of each stratum's Wilson interval added in quadrature:",
+    "Wilson interval [L_h, U_h]) is combined with the MOVER approach for combining Wilson "
+    "intervals (Zou and Donner, 2008): each side of each stratum's Wilson interval is treated "
+    "as a normal margin and the margins are added in quadrature, side by side:",
     "",
     "```",
     "W_h = N_h / sum(N)          (item weight N_h / n_h, normalized)",
