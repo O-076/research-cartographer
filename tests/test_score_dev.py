@@ -84,6 +84,19 @@ def test_stratum_weights_formula():
     assert weights == {"X": pytest.approx(146.2), "Y": pytest.approx(4.6)}
 
 
+def test_build_pairs_uses_a_given_paper_id_else_the_title_hash():
+    claim = {"paper": "Untitled", "text": "Invented claim on widget folding."}
+    items = [
+        {"item": "R1", "claim_a": {**claim, "paper_id": "P2"}, "claim_b": dict(claim)},
+        {"item": "R2", "claim_a": {**claim, "paper_id": "P3"}, "claim_b": dict(claim)},
+    ]
+    pairs, titles = score_dev.build_pairs(items)
+    assert [(a.paper_id, b.paper_id) for a, b in pairs] == [
+        ("P2", score_dev._paper_id("Untitled")), ("P3", score_dev._paper_id("Untitled"))
+    ]
+    assert titles["P2"] == titles["P3"] == "Untitled"
+
+
 def test_weighted_precision_uses_stratum_weights():
     items = [
         {"item": "1", "stratum": "X", "gold_relations": ["SUPPORTS"]},

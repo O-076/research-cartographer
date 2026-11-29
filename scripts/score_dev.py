@@ -100,7 +100,9 @@ def build_pairs(
     """Return (claim A, claim B) pairs and paper titles.
 
     Claim ids are ``<item>:a`` and ``<item>:b``; they stay in code and are
-    never sent to the model. Paper ids are derived from titles.
+    never sent to the model. Paper ids are derived from titles unless the
+    claim gives a ``paper_id`` (replay_pairs.py does, so papers that share a
+    title are still batched apart).
     """
     pairs: list[tuple[Claim, Claim]] = []
     titles: dict[str, str] = {}
@@ -108,7 +110,7 @@ def build_pairs(
         claims = []
         for side in ("a", "b"):
             source = item[f"claim_{side}"]
-            paper_id = _paper_id(source["paper"])
+            paper_id = source.get("paper_id") or _paper_id(source["paper"])
             titles[paper_id] = source["paper"]
             claims.append(
                 Claim(
